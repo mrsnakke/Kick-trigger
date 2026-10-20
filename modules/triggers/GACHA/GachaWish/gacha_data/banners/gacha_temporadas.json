@@ -20,7 +20,7 @@
         {
           "name": "Zero Two",
           "rarity": "5_star",
-          "stock": 4
+          "stock": 3
         },
         {
           "name": "Hatsune Miku",
@@ -75,7 +75,7 @@
         {
           "name": "kanami",
           "rarity": "5_star",
-          "stock": 4
+          "stock": 3
         },
         {
           "name": "Fern",
@@ -100,17 +100,17 @@
         {
           "name": "Saber",
           "rarity": "5_star",
-          "stock": 5
+          "stock": 4
         },
         {
           "name": "Mai Sakurajima",
           "rarity": "5_star",
-          "stock": 2
+          "stock": 1
         },
         {
           "name": "Nami",
           "rarity": "5_star",
-          "stock": 4
+          "stock": 3
         },
         {
           "name": "Power",
@@ -135,7 +135,7 @@
         {
           "name": "Mika Misono",
           "rarity": "5_star",
-          "stock": 4
+          "stock": 3
         },
         {
           "name": "Camellya",
@@ -145,7 +145,7 @@
         {
           "name": "Ishtar",
           "rarity": "5_star",
-          "stock": 3
+          "stock": 2
         }
       ]
     },
@@ -207,7 +207,7 @@
         {
           "name": "Mirko",
           "rarity": "5_star",
-          "stock": 5
+          "stock": 4
         },
         {
           "name": "Remielle",

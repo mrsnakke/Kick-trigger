@@ -2,7 +2,8 @@
   "config": {
     "COMMAND": "!sp",
     "MAX_TEXT_LENGTH": 600,
-    "KICKBONKS_URL": "http://192.168.1.127:3030"
+    "KICKBONKS_URL": "http://192.168.1.127:3030",
+    "FORCE_SABINA": false
   },
   "bannedWords": [
     "cara de gato",
@@ -11,13 +12,13 @@
   "userAliases": {
     "mrsnakevt": {
       "username": "MrSnakeVT",
-      "voice": "25",
-      "updatedAt": "2026-09-03T12:42:04.266Z"
+      "voice": "23",
+      "updatedAt": "2026-10-14T10:47:45.539Z"
     },
     "geostav": {
       "username": "Geostav",
       "voice": "1",
-      "updatedAt": "2026-10-13T02:18:40.540Z"
+      "updatedAt": "2026-10-19T00:27:57.208Z"
     },
     "z3dow": {
       "username": "Z3dow",

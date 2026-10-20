@@ -28,9 +28,13 @@ function runPS(script, { timeout = 30000, maxBuffer } = {}) {
 }
 
 function speakPS(voiceIndex, outputIndex, text) {
+  const vi = voiceIndex ?? 0;
+  const oi = outputIndex ?? 0;
   const s = `$v = New-Object -ComObject SAPI.SpVoice
-$v.Voice = $v.GetVoices() | Where-Object { $_.GetDescription() -like '*Sabina*' } | Select-Object -First 1
-$v.AudioOutput = $v.GetAudioOutputs().Item(${outputIndex})
+$voices = $v.GetVoices()
+if ($voices.Count -gt ${vi}) { $v.Voice = $voices.Item(${vi}) }
+$outs = $v.GetAudioOutputs()
+if ($outs.Count -gt ${oi}) { $v.AudioOutput = $outs.Item(${oi}) }
 $v.Speak('${text.replace(/'/g, "''")}')`;
   return runPS(s, { timeout: 120000 });
 }

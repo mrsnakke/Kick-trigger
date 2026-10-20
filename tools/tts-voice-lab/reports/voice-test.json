@@ -1,0 +1,99 @@
+﻿{
+    "timestamp":  "2026-10-14T03:41:57",
+    "phrase":  "Hola, esta es una prueba de audio del sistema de voces.",
+    "total":  7,
+    "ok":  7,
+    "mapping":  [
+                    {
+                        "alias":  "1",
+                        "label":  "Sabina",
+                        "match":  "Sabina Desktop",
+                        "index":  0,
+                        "desc":  "Microsoft Sabina Desktop - Spanish (Mexico)",
+                        "rendered":  true,
+                        "error":  "",
+                        "wav":  "G:\\backup\\Programacion\\kick-backend yOUTUBE\\tools\\tts-voice-lab\\tests\\wav\\1_Sabina.wav",
+                        "seconds":  4.209,
+                        "bytes":  185642,
+                        "played":  false
+                    },
+                    {
+                        "alias":  "3",
+                        "label":  "Raul",
+                        "match":  "Microsoft Raul",
+                        "index":  1,
+                        "desc":  "Microsoft Raul - Spanish (Mexico)",
+                        "rendered":  true,
+                        "error":  "",
+                        "wav":  "G:\\backup\\Programacion\\kick-backend yOUTUBE\\tools\\tts-voice-lab\\tests\\wav\\3_Raul.wav",
+                        "seconds":  4.164,
+                        "bytes":  183660,
+                        "played":  false
+                    },
+                    {
+                        "alias":  "21",
+                        "label":  "Alvaro",
+                        "match":  "Alvaro Online",
+                        "index":  20,
+                        "desc":  "Microsoft Alvaro Online (Natural) - Spanish (Spain)",
+                        "rendered":  true,
+                        "error":  "",
+                        "wav":  "G:\\backup\\Programacion\\kick-backend yOUTUBE\\tools\\tts-voice-lab\\tests\\wav\\21_Alvaro.wav",
+                        "seconds":  4.103,
+                        "bytes":  180992,
+                        "played":  false
+                    },
+                    {
+                        "alias":  "22",
+                        "label":  "Elvira",
+                        "match":  "Elvira Online",
+                        "index":  21,
+                        "desc":  "Microsoft Elvira Online (Natural) - Spanish (Spain)",
+                        "rendered":  true,
+                        "error":  "",
+                        "wav":  "G:\\backup\\Programacion\\kick-backend yOUTUBE\\tools\\tts-voice-lab\\tests\\wav\\22_Elvira.wav",
+                        "seconds":  4.079,
+                        "bytes":  179932,
+                        "played":  false
+                    },
+                    {
+                        "alias":  "23",
+                        "label":  "Ximena",
+                        "match":  "Ximena Online",
+                        "index":  22,
+                        "desc":  "Microsoft Ximena Online (Natural) - Spanish (Colombia)",
+                        "rendered":  true,
+                        "error":  "",
+                        "wav":  "G:\\backup\\Programacion\\kick-backend yOUTUBE\\tools\\tts-voice-lab\\tests\\wav\\23_Ximena.wav",
+                        "seconds":  4.055,
+                        "bytes":  178870,
+                        "played":  false
+                    },
+                    {
+                        "alias":  "24",
+                        "label":  "Dalia",
+                        "match":  "Dalia Online",
+                        "index":  23,
+                        "desc":  "Microsoft Dalia Online (Natural) - Spanish (Mexico)",
+                        "rendered":  true,
+                        "error":  "",
+                        "wav":  "G:\\backup\\Programacion\\kick-backend yOUTUBE\\tools\\tts-voice-lab\\tests\\wav\\24_Dalia.wav",
+                        "seconds":  4.247,
+                        "bytes":  187338,
+                        "played":  false
+                    },
+                    {
+                        "alias":  "25",
+                        "label":  "Jorge",
+                        "match":  "Jorge Online",
+                        "index":  24,
+                        "desc":  "Microsoft Jorge Online (Natural) - Spanish (Mexico)",
+                        "rendered":  true,
+                        "error":  "",
+                        "wav":  "G:\\backup\\Programacion\\kick-backend yOUTUBE\\tools\\tts-voice-lab\\tests\\wav\\25_Jorge.wav",
+                        "seconds":  4.247,
+                        "bytes":  187338,
+                        "played":  false
+                    }
+                ]
+}

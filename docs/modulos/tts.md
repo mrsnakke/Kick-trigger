@@ -1,108 +1,103 @@
-# Módulo TTS2 — Texto a voz (SAPI)
+# Módulo TTS2 (Trigger de texto a voz)
 
-Combierte mensajes del chat en voz usando **SAPI SpVoice de Windows** vía PowerShell.
-Sin dependencias npm (usa built-ins de Node). Se integra en el servidor principal
-(`index.js`) como una cola FIFO que procesa un mensaje a la vez.
+Este módulo permite reproducir texto a voz en el backend usando **SAPI 5.4** a través de PowerShell, con soporte para las voces neuronales de NaturalVoiceSAPIAdapter.
 
-> Hay un `server.js` standalone dentro de la carpeta (duplica la lógica, puerto 3000);
-> el backend principal **no lo usa** — usa `index.js`. Referencia standalone:
-> [referencias/tts-standalone.md](../referencias/tts-standalone.md).
+## ¿Cómo funciona?
+- Encola mensajes por origen (`chat`, `bot`, etc.).
+- Para cada mensaje, elige un dispositivo de audio SAPI (`AudioOutput`) según origen (`originOutputs`).
+- Ejecuta un script PowerShell que instancia `SAPI.SpVoice`, selecciona la voz (por **nombre** para mayor robustez) y reproduce el texto.
+- Reutiliza un sistema de cola para no solapar voces.
 
-## Archivos clave
-
-| Archivo | Contenido |
-|---|---|
-| `index.js` | Cola + SAPI + API + comandos (módulo integrado) |
-| `server.js` | Servidor standalone (no usado por el main) |
-| `config.json` | Mapeo de voces, salidas de audio y orígenes |
-| `tts-data.json` | Persistencia de `userAliases` y `bannedWords` |
-| `public/` | UI standalone (opcional) |
-
-## Arquitectura
-
-```
-chat.message.sent ──► handleChatMessage ──► ¿empieza con COMMAND? ──► enqueue(texto)
-                                                                    ▼
-                                              COLA FIFO (1 a la vez)
-                                                                    ▼
-                                              SAPI SpVoice (PowerShell)
-                                                                    ▼
-                                              salida según origin (live/bot)
-```
-
-Se enruta la salida por `origin` vía `originOutputs` → `outputAliases`. El TTS **emite**
-eventos al bus cuando empieza/termina de hablar (lo usa OBS Actions para triggers).
+## Archivos
+- `modules/triggers/TTS2/index.js` — lógica del trigger, cola, resolución de voz/salida, parsing.
+- `modules/triggers/TTS2/config.json` — mapeos de voz/salida y ruteo por origen.
+- `modules/triggers/TTS2/tts-data.json` — datos persistentes (usuarios, estado, configuración runtime).
+- `docs/modulos/tts.md` — esta documentación.
+- `docs/referencias/tts-standalone.md` — referencia del servidor TTS independiente.
 
 ## Configuración (`config.json`)
+```json
+{
+  "voiceAliases": {
+    "1": 0,
+    "3": 1,
+    "21": 20,
+    "22": 21,
+    "23": 22,
+    "24": 23,
+    "25": 24
+  },
+  "outputAliases": {
+    "live": 0,
+    "bot": 1
+  },
+  "originOutputs": {
+    "chat": "5",
+    "bot": "5"
+  }
+}
+```
 
-- `voiceAliases`: alias → índice SAPI.
-- `outputAliases`: nombre semántico (ej. `live: 0`, `bot: 1`) → índice de dispositivo.
-- `originOutputs`: origen (chat/bot) → alias de salida.
-- `COMMAND`: comando de chat (default `!sp`).
-- `MAX_TEXT_LENGTH`: 600.
-- `KICKBONKS_URL`: servicio de "bonks".
-- `bannedWords`: palabras prohibidas (filtradas).
-- `userAliases` (en `tts-data.json`): asignación usuario → voz persistente.
-
-## Voces SAPI disponibles
-
-| Alias | Voz | Índice |
+| Campo | Tipo | Descripción |
 |---|---|---|
-| `"1"` | Sabina (México) | 1 |
-| `"3"` | Raul (México) | 3 |
-| `"21"` | Álvaro (España) | 21 |
-| `"22"` | Elvira (España) | 22 |
-| `"23"` | Ximena (Colombia) | 23 |
-| `"24"` | Dalia (México) | 24 — solo para el bot (VTuber AI) |
-| `"25"` | Jorge (México) | 25 |
+| `voiceAliases` | `{string → number}` | Alias → índice SAPI (mapeo informativo; el backend resuelve por **nombre de voz** ahora). |
+| `outputAliases` | `{string → number}` | Alias → índice de `GetAudioOutputs()` (dispositivos físicos/Voicemeeter). |
+| `originOutputs` | `{string → string\|number}` | Origen → alias o índice de salida. Si es `"5"`, se traduce vía `outputAliases`? Se resuelve con `resolve()` sobre `outputAliases`. |
 
-> El bot VTuber AI usa la voz `24` (Dalia). Ver [vtuber-ai.md](vtuber-ai.md).
+## Datos persistentes (`tts-data.json`)
+```json
+{
+  "config": {
+    "COMMAND": "!sp",
+    "MAX_TEXT_LENGTH": 600,
+    "KICKBONKS_URL": "http://192.168.1.127:3030",
+    "FORCE_SABINA": false
+  },
+  "bannedWords": [...],
+  "userAliases": { "usuario": { "username": "...", "voice": "25", "updatedAt": "..." } }
+}
+```
 
-## Comandos de chat
-
-| Comando | Descripción | Permiso |
+| Campo | Tipo | Descripción |
 |---|---|---|
-| `!sp <texto>` | Reproduce con la voz asignada del usuario | User |
-| `!sp <alias> <texto>` | Reproduce con una voz específica (ej: `!sp 21 hola`) | User |
-| `!<nombre_voz>` | Asigna esa voz permanentemente al usuario (ej: `!sabina`) | User |
-| `!voz` | Lista voces disponibles (excluye Dalia) | User |
-| `!bonk` | Lanza un bonk (HTTP a KickBonks) | User |
-| `!bonks` | Lanza ráfaga de bonks | User |
+| `FORCE_SABINA` | `boolean` | Si es `true`, **fuerza que todo el TTS** use la voz Sabina (alias `1`). Tras la reparación de las 7 voces, debe estar en `false`. |
+| `userAliases` | `{user → {voice: "21"..}}` | Usuario → alias de voz preferido. |
 
-## Endpoints HTTP
-
-| Ruta | Método | Descripción |
+## Voces disponibles (NaturalVoiceSAPIAdapter)
+| Alias | Voz | Índice SAPI (actual) |
 |---|---|---|
-| `/api/tts/config` | GET | Obtener config |
-| `/api/tts/config` | POST | Guardar config |
-| `/api/tts/user-aliases` | GET | Lista de alias de usuarios |
-| `/api/tts/user-alias/delete` | POST | Eliminar alias |
-| `/api/tts/toggle` | POST | Activar/desactivar bot |
-| `/api/tts/status` | GET | Estado del bot |
-| `/api/tts/voices` | GET | Lista voces SAPI disponibles |
-| `/api/tts/outputs` | GET | Lista dispositivos de audio |
-| `/api/tts/speak-now` | POST | TTS inmediato (fire-and-forget) |
-| `/api/tts/speak-queue` | POST | Encolar mensaje |
-| `/api/tts/queue` | GET | Estado de la cola |
-| `/api/tts/queue` | DELETE | Vaciar cola |
-| `/api/tts/events` | GET | SSE — cola en tiempo real |
+| `"1"` | Sabina (México) | 0 |
+| `"3"` | Raul (México) | 1 |
+| `"21"` | Alvaro (España) | 20 |
+| `"22"` | Elvira (España) | 21 |
+| `"23"` | Ximena (Colombia) | 22 |
+| `"24"` | Dalia (México) | 23 |
+| `"25"` | Jorge (México) | 24 |
 
-## Eventos del bus
+**Nota:** Desde la corrección de 2026-10-14, la selección se hace por **nombre** en el propio script PowerShell (`GetDescription() -like "*Nombre*"`), por lo que el índice exacto es menos crítico. Si el orden de voces cambia tras actualizaciones futuras, el backend aún encontrará la voz correcta.
 
-**Emite:**
-- `tts2:speak:start` `{ origin, voiceAlias, text }` — empezó a hablar
-- `tts2:speak:end` `{ origin, voiceAlias }` — terminó
-- `tts:config_updated` `{ config, bannedWords }`
-- `tts:user_aliases_updated` `(userAliases)`
+## API (resumen)
+| Método | Ruta | Params/Body | Notas |
+|---|---|---|---|
+| `GET` | `/api/tts/config` | — | Devuelve `voiceAliases`, `outputAliases`, `originOutputs`. |
+| `GET` | `/api/tts/status` | — | Estado, cola, speaking. |
+| `POST` | `/api/tts/speak` | `text, voice?, output?, origin?` | Habla **ahora** (no encola). |
+| `POST` | `/api/tts/queue` | `text, voice?, output?, origin?` | Encola mensaje. |
+| `GET` | `/api/tts/queue` | — | Lista cola. |
+| `POST` | `/api/tts/clear` | — | Limpia cola. |
+| `GET` | `/api/tts/voices` | — | Enumera voces SAPI (usado para UI). |
+| `GET` | `/api/tts/users` | — | Lista `userAliases`. |
+| `POST` | `/api/tts/users` | `username, voice` | Asigna voz a usuario. |
+| `DELETE` | `/api/tts/users/:name` | — | Elimina alias. |
+| `POST` | `/api/tts/command/set` | `COMMAND` | Cambia comando `!sp`. |
+| `POST` | `/api/tts/force-sabina` | `value` | Activa/desactiva `FORCE_SABINA`. |
 
-**Escucha:**
-- `tts2:speak` `({ text, voice, origin })` — solicitud de habla desde otros módulos (vtuber-ai)
-- `chat.message.sent`
-- `tts:request_status`
-- `tts:config_updated`, `tts:user_aliases_updated`
+## Frontend
+`public/index.html` muestra las voces disponibles (labels) y permite editar `voiceAliases` en JSON, además de activar/desactivar `FORCE_SABINA`.
 
-### API programática
+## Root-cause y fix aplicado (octubre 2026)
+Dos causas simultáneas tras pasar a Windows 11 26H2 + cambio global de Edge TTS:
+1. **Desregistro del adapter** → SAPI solo veía 2 voces. Corregido re-registrando (`regsvr32`) + exponiendo Raul.
+2. **Edge WebSocket cambió de host** → voces online devolvían `Invalid HTTP status` (403). Solucionado **parcheando el DLL** para apuntar a `api.msedgeservices.com/tts/cognitiveservices/websocket/v1` manteniendo `Ocp-Apim-Subscription-Key` y `Sec-MS-GEC-Version=1-142.0.3595.94` (workaround de edge-tts). El **backend resuelve por nombre** (robusto). El **lab** `tools/tts-voice-lab` permite reproducir el fix de forma automatizada.
 
-`enqueue(text, voice, origin?)` encola un mensaje de voz directamente desde código.
-Para hablar la voz `24` (Dalia) como bot, cualquier módulo puede emitir
-`eventBus.emit('tts2:speak', { text, voice: '24', origin: 'bot' })` — así lo hace VTuber AI.
+Para restablecer el sistema tras cualquier ruptura futura, ejecutar: `tools/tts-voice-lab/repair/00-Setup-All.ps1`. Luego validar con `tools/tts-voice-lab/tests/02-Test-Voices.ps1 -Play`.

@@ -89,6 +89,10 @@ header h1 { font-size: 16px; font-weight: 600; color: #58a6ff; margin-right: 4px
 .tts-btn { padding: 6px 14px; border: 1px solid #30363d; border-radius: 6px; background: #21262d; color: #c9d1d9; cursor: pointer; font-size: 12px; font-weight: 600; }
 .tts-btn:hover { background: #30363d; }
 .tts-btn:disabled { opacity: .5; cursor: default; }
+.tts-check { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+label.tts-check { display: flex; }
+.tts-panel .tts-check input[type=checkbox] { width: 15px; height: 15px; accent-color: #53fc18; flex-shrink: 0; }
+.tts-panel .tts-check span { color: #c9d1d9; font-size: 11px; font-weight: 500; }
 
 /* -- Gacha tab -- */
 #tab-gacha { padding: 16px; gap: 16px; overflow-y: auto; }
@@ -213,6 +217,10 @@ header h1 { font-size: 16px; font-weight: 600; color: #58a6ff; margin-right: 4px
         <div><label>Voz Principal</label>
           <select id="tts-voice" required></select>
         </div>
+        <label class="tts-check" for="tts-force-sabina" title="Fuerza que TODAS las voces (chat, usuarios y bot) usen Sabina. Úsalo como respaldo si fallan las demás voces.">
+          <input type="checkbox" id="tts-force-sabina">
+          <span>Forzar voz <b style="color:#53fc18">Sabina</b> a todos <span style="color:#484f58">(respaldo si fallan las demás)</span></span>
+        </label>
         <div style="display:flex;gap:8px">
           <div style="flex:1"><label>Salida Chat <span style="color:#484f58;font-weight:400">(comandos !sp)</span></label><select id="tts-origin-chat" style="width:100%"></select></div>
           <div style="flex:1"><label>Salida Bot <span style="color:#484f58;font-weight:400">(IA)</span></label><select id="tts-origin-bot" style="width:100%"></select></div>
@@ -2038,6 +2046,7 @@ function ttsLoadConfigToUI(config, bannedWords) {
   document.getElementById('tts-voice').value = '1';
   document.getElementById('tts-voice-aliases').value = JSON.stringify(config.VOICE_NAMES || TTS_VOICE_NAMES, null, 2);
   document.getElementById('tts-max-len').value = config.MAX_TEXT_LENGTH || 0;
+  document.getElementById('tts-force-sabina').checked = !!config.FORCE_SABINA;
   ttsBannedWords = Array.isArray(bannedWords) ? bannedWords : [];
   ttsRenderBannedWords();
 }
@@ -2052,11 +2061,15 @@ function ttsSaveConfig(e) {
       config: {
         COMMAND: document.getElementById('tts-cmd').value,
         MAX_TEXT_LENGTH: parseInt(document.getElementById('tts-max-len').value) || 0,
+        FORCE_SABINA: document.getElementById('tts-force-sabina').checked,
         originOutputs: { chat: chatOut, bot: botOut }
       },
       bannedWords: ttsBannedWords
     })
-  }).then(() => ttsLog('Configuración guardada', 'system')).catch(() => ttsLog('Error al guardar configuración', 'error'));
+  }).then(() => {
+    const forced = document.getElementById('tts-force-sabina').checked;
+    ttsLog(forced ? 'Configuración guardada — respaldo activo: TODOS usan Sabina' : 'Configuración guardada', 'system');
+  }).catch(() => ttsLog('Error al guardar configuración', 'error'));
 }
 
 // -- TTS Banned Words --

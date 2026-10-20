@@ -502,12 +502,12 @@
     {
       "id": "ba641868-526c-40b2-9864-651658f35e78",
       "name": "Canjes",
-      "collapsed": true
+      "collapsed": false
     },
     {
       "id": "0c371bfe-42e0-45d4-98a0-b0a01fde4680",
       "name": "ruleta",
-      "collapsed": false
+      "collapsed": true
     },
     {
       "id": "6d7cddba-4531-4603-8dbd-1d19b632fb3c",

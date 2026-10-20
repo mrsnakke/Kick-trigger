@@ -19,7 +19,7 @@ function loadTTS2Config() {
 loadTTS2Config()
 
 let data = {
-  config: { COMMAND: '!sp', MAX_TEXT_LENGTH: 600, KICKBONKS_URL: 'http://192.168.1.127:3030' },
+  config: { COMMAND: '!sp', MAX_TEXT_LENGTH: 600, KICKBONKS_URL: 'http://192.168.1.127:3030', FORCE_SABINA: false },
   bannedWords: ['cara de gato', 'Caradegato', 'puto', 'puta', 'maricon', 'pendejo'],
   userAliases: {}
 }
@@ -45,6 +45,7 @@ function load() {
       save()
     }
   } catch (e) { console.error('[TTS2] Error loading data:', e.message) }
+  if (data.config && data.config.FORCE_SABINA === undefined) data.config.FORCE_SABINA = false
 }
 function save() {
   try { fs.writeFileSync(DATA_PATH, JSON.stringify(data, null, 2), 'utf-8') }
@@ -64,11 +65,36 @@ function runPS(script, { timeout = 30000 } = {}) {
 }
 
 function speakPS(voiceIndex, outputIndex, text) {
+  const vi = voiceIndex ?? 0
+  const oi = outputIndex ?? 0
   const script = `$v = New-Object -ComObject SAPI.SpVoice
-$v.Voice = $v.GetVoices() | Where-Object { $_.GetDescription() -like '*Sabina*' } | Select-Object -First 1
-$v.AudioOutput = $v.GetAudioOutputs().Item(${outputIndex})
+$voices = $v.GetVoices()
+if ($voices.Count -gt ${vi}) { $v.Voice = $voices.Item(${vi}) }
+$outs = $v.GetAudioOutputs()
+if ($outs.Count -gt ${oi}) { $v.AudioOutput = $outs.Item(${oi}) }
 $v.Speak('${text.replace(/'/g, "''")}')`
   return runPS(script, { timeout: 120000 })
+}
+
+// Lineas PS que crean $v y seleccionan la voz. Si hay voiceName, la busca por
+// nombre (robusto ante cambios de indices del adapter); si no, usa el indice.
+function voiceSelectLines(voiceIndex, voiceName) {
+  const vi = voiceIndex ?? 0
+  const lines = [`$v = New-Object -ComObject SAPI.SpVoice`, `$voices = $v.GetVoices()`]
+  if (voiceName) {
+    const pattern = `'*${voiceName}*'`
+    lines.push(`$idx = -1`)
+    lines.push(`for ($i = 0; $i -lt $voices.Count; $i++) { if ($voices.Item($i).GetDescription() -like ${pattern}) { $idx = $i; break } }`)
+    lines.push(`if ($idx -lt 0 -and $voices.Count -gt ${vi}) { $idx = ${vi} }`)
+    lines.push(`if ($idx -ge 0) { $v.Voice = $voices.Item($idx) }`)
+  } else {
+    lines.push(`if ($voices.Count -gt ${vi}) { $v.Voice = $voices.Item($vi) }`)
+  }
+  return lines
+}
+
+function voiceNameForAlias(alias) {
+  return VOICE_NAMES[alias] || null
 }
 
 function parseSegments(text) {
@@ -79,10 +105,11 @@ function parseSegments(text) {
   })
 }
 
-function speakSegmented(voiceIndex, outputIndex, segments) {
-  // shortcut: todas las voces Online (Natural) fallan con 'Invalid HTTP status';
-  // mientras tanto FIX=Sabina (Desktop) para todo. Restaurar por nombre cuando reparen el proveedor.
-  let lines = [`$v = New-Object -ComObject SAPI.SpVoice`, `$v.Voice = $v.GetVoices() | Where-Object { $_.GetDescription() -like '*Sabina*' } | Select-Object -First 1`, `$v.AudioOutput = $v.GetAudioOutputs().Item(${outputIndex})`]
+function speakSegmented(voiceIndex, outputIndex, segments, voiceName) {
+  const oi = outputIndex ?? 0
+  let lines = voiceSelectLines(voiceIndex, voiceName)
+  lines.push(`$outs = $v.GetAudioOutputs()`)
+  lines.push(`if ($outs.Count -gt ${oi}) { $v.AudioOutput = $outs.Item($oi) }`)
   for (const seg of segments) {
     lines.push(`$v.Rate = ${seg.rate}`)
     lines.push(`$v.Speak('${seg.text.replace(/'/g, "''")}')`)
@@ -124,6 +151,11 @@ function resolveOutput(item) {
 }
 
 function enqueue(text, voiceIndex, outputIndex, origin, explicitOutput, voiceAlias) {
+  // Respaldo: si está activo, absolutamente todo usa la voz Sabina (alias "1")
+  if (data.config.FORCE_SABINA) {
+    voiceIndex = resolve('1', tts2Config.voiceAliases)
+    voiceAlias = '1'
+  }
   const id = ++msgIdCounter
   queue.push({ id, text, voiceIndex, outputIndex, origin, explicitOutput, voiceAlias })
   broadcastQueue()
@@ -139,7 +171,7 @@ async function processQueue() {
   broadcastQueue()
   eventBus.emit('tts2:speak:start', { origin: item.origin, voiceAlias: item.voiceAlias, text: item.text })
   try {
-    await speakSegmented(item.voiceIndex, resolveOutput(item), parseSegments(item.text))
+    await speakSegmented(item.voiceIndex, resolveOutput(item), parseSegments(item.text), voiceNameForAlias(item.voiceAlias))
   } catch (e) {
     console.error('[TTS2] Error speaking:', e.message)
   }
@@ -310,6 +342,7 @@ function handleGetConfig(req, res) {
       COMMAND: data.config.COMMAND,
       MAX_TEXT_LENGTH: data.config.MAX_TEXT_LENGTH,
       KICKBONKS_URL: data.config.KICKBONKS_URL,
+      FORCE_SABINA: !!data.config.FORCE_SABINA,
       voiceAliases: tts2Config.voiceAliases,
       outputAliases: tts2Config.outputAliases,
       originOutputs: tts2Config.originOutputs,
@@ -324,6 +357,7 @@ function handleSaveConfig(req, res) {
     if (req.body.config.COMMAND) data.config.COMMAND = req.body.config.COMMAND
     if (req.body.config.MAX_TEXT_LENGTH != null) data.config.MAX_TEXT_LENGTH = req.body.config.MAX_TEXT_LENGTH
     if (req.body.config.KICKBONKS_URL != null) data.config.KICKBONKS_URL = req.body.config.KICKBONKS_URL
+    if (req.body.config.FORCE_SABINA != null) data.config.FORCE_SABINA = !!req.body.config.FORCE_SABINA
     if (req.body.config.originOutputs) {
       tts2Config.originOutputs = req.body.config.originOutputs
       fs.writeFileSync(CONFIG_PATH, JSON.stringify(tts2Config, null, 2), 'utf-8')
@@ -364,9 +398,12 @@ function handleGetStatus(req, res) {
 async function handleSpeakNow(req, res) {
   const { text, voice, output } = req.body
   if (!text) return res.status(400).json({ error: 'text required' })
-  const vi = resolve(voice ?? '1', tts2Config.voiceAliases)
+  let vi = resolve(voice ?? '1', tts2Config.voiceAliases)
   const oi = resolve(output ?? '0', tts2Config.outputAliases)
-  speakSegmented(vi, oi, parseSegments(text)).catch(e => console.error('[TTS2] speak-now error:', e.message))
+  let voiceName = voiceNameForAlias(voice)
+  // Respaldo: si está activo, todo usa Sabina
+  if (data.config.FORCE_SABINA) { vi = resolve('1', tts2Config.voiceAliases); voiceName = VOICE_NAMES['1'] }
+  speakSegmented(vi, oi, parseSegments(text), voiceName).catch(e => console.error('[TTS2] speak-now error:', e.message))
   res.json({ ok: true })
 }
 
