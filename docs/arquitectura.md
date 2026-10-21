@@ -11,7 +11,8 @@ Backend **Node.js / Express** que se conecta a Kick para:
 - Exponer un **dashboard web en vivo** (SSE) y un **sistema de módulos de reacción**
   (triggers) que responden a los eventos.
 
-No usa base de datos: persiste todo en **archivos JSON** dentro del proyecto.
+La mayoría de los módulos persiste en **archivos JSON** dentro del proyecto. La excepción es
+VTuber AI, que usa **SQLite** (`data/grim-memory.db`) para su memoria conversacional.
 
 ## Estructura de carpetas
 
@@ -55,7 +56,8 @@ kick-backend/
 │                                #     NO es un router; la usa vtuber-ai.
 │
 ├── public/                      # Static: dashboard web (index.html) + imágenes de badges
-├── logs/vtuber-ai/              # Historial de conversaciones de la IA (JSONL)
+├── data/                        # SQLite de VTuber AI (grim-memory.db)
+├── logs/vtuber-ai/              # Historial JSONL del simulador (no producción)
 │
 ├── docs/                        # ★ ESTA documentación (empezar por 00-indice.md)
 ├── iniciar.bat / iniciar.vbs    # Lanzadores de Windows
@@ -188,7 +190,7 @@ La única marca de procedencia es `_source` en el sobre:
 Un trigger que necesite saber de dónde vino mira `data._source`. Ejemplo: el módulo de
 peleas deriva de ahí el namespace de la ficha (`kick_` vs `yt_`).
 
-## Persistencia (dónde guarda cada cosa — archivos JSON)
+## Persistencia (dónde guarda cada cosa — JSON + SQLite)
 
 | Archivo | Contenido | Lo escribe |
 |---|---|---|
@@ -198,7 +200,8 @@ peleas deriva de ahí el namespace de la ficha (`kick_` vs `yt_`).
 | `TTS2/tts-data.json` | userAliases y bannedWords del TTS | `modules/triggers/TTS2/` |
 | `TTS2/config.json` | Config de voces/salidas del TTS | `modules/triggers/TTS2/` |
 | `vtuber-ai/vtuber-data.json` | API key y config de VTuber AI | `modules/triggers/vtuber-ai/` |
-| `logs/vtuber-ai/*.jsonl` | Conversaciones por usuario | `modules/triggers/vtuber-ai/logger.js` |
+| `data/grim-memory.db` | Memoria SQLite por viewer (mensajes, perfiles, episodios) | `modules/triggers/vtuber-ai/memory.js` |
+| `logs/vtuber-ai/*.jsonl` | Conversaciones del simulador (`simulate_test.js`) | `modules/triggers/vtuber-ai/logger.js` |
 | `event-actions/chatters.json` | Usuarios que ya escribieron | `modules/triggers/event-actions/` |
 | `event-actions/event-actions-config.json` | Miniprompts por evento | `modules/triggers/event-actions/` |
 | `obs-actions/obs-data.json` | Acciones/triggers/grupos de OBS | `modules/triggers/obs-actions/store.js` |

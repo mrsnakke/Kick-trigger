@@ -9,8 +9,8 @@ const { filterMessage, BotRateLimiter, updateConfig: updateFilterConfig, getConf
 const { TopicManager } = require('./topics');
 const { createEmbedder } = require('./embed');
 const { MoodSystem } = require('./mood');
-const { getEventResponse } = require('./event-responses');
 const { filterResponse } = require('./response-filter');
+const { cleanText, firstWords } = require('./text-utils');
 const eventBus = require('../../../lib/event-bus');
 const sse = require('../../sse');
 const chat = require('../../chat');
@@ -19,9 +19,9 @@ const CONFIG_PATH = path.join(__dirname, 'vtuber-data.json');
 const { env } = process;
 
 const defaults = {
-  TEMPERATURE: parseFloat(env.VTUBER_TEMPERATURE || '1.0'),
-  MAX_HISTORY_TURNS: parseInt(env.VTUBER_MAX_HISTORY || '15', 10),
-  MAX_TOKENS: parseInt(env.VTUBER_MAX_TOKENS || '500', 10),
+  TEMPERATURE: parseFloat(env.VTUBER_TEMPERATURE || '0.9'),
+  MAX_HISTORY_TURNS: parseInt(env.VTUBER_MAX_HISTORY || '8', 10),
+  MAX_TOKENS: parseInt(env.VTUBER_MAX_TOKENS || '300', 10),
   VTUBER_NAME: env.VTUBER_NAME || 'Grim',
   COMMAND: (env.VTUBER_COMMAND || '!grim').toLowerCase(),
   VTS_HOST: env.VTS_HOST || '192.168.1.127',
@@ -59,6 +59,7 @@ let topicManager = null;
 let moodSystem = null;
 let rateLimiter = null;
 let initialized = false;
+const _recentOpenings = [];
 
 function loadConfig() {
   try {
@@ -122,29 +123,30 @@ function saveConfig() {
 
 const VISION_HINT = /mira la pantalla|miren la pantalla|ves la pantalla|vean la pantalla|ves eso|ves esa|vean eso|que ves|que estas viendo|que está pasando|que esta pasando|screenshot|captura de pantalla|como me veo|como se ve mi modelo|mira el juego|mira como juego|mira como voy|mira la partida/i;
 
-const VISION_TAG = '\n\n[PERCEPCIÓN VISUAL: El usuario te pide explícitamente VER la pantalla. Usa la herramienta take_screenshot y responde en tu tono con lo que veas.]';
+const VISION_TAG = '\n\nContexto interno: el usuario te pide explícitamente ver la pantalla. Usa la herramienta take_screenshot y responde en tu tono con lo que veas.';
 
 const GAME_HINT = /que juego|que estas jugando|que juegas|que juego es|estas jugando|que andas jugando|que te toca|que vas a jugar|que vamos a jugar/i;
 
-const GAME_TAG = '\n\n[CONTEXTO: El usuario pregunta qué estás jugando o qué juego es. Usa la herramienta get_running_apps para ver qué hay abierto en el PC, identifica el juego y responde con lo que encuentres. Después usa web_search con el nombre del juego para buscar un dato curioso reciente: última actualización, parche, evento o polémica. Combina el dato del juego con eso para dar una respuesta más interesante.]';
+const GAME_TAG = '\n\nContexto interno: el usuario pregunta qué estás jugando. Usa get_running_apps para ver qué hay abierto, identifica el juego y responde. Si hace falta un dato reciente, usa web_search. No menciones las herramientas.';
 
-function timeTag() {
-  const now = new Date().toLocaleString('es-MX', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
-  return '\n\n[HORA ACTUAL: ' + now + ']';
+function renderPrompt(text, username) {
+  return String(text || '')
+    .replace(/\{name\}/g, cfg.VTUBER_NAME)
+    .replace(/\{username\}/g, username || 'viewer');
 }
 
-function getSystemPrompt(message) {
-  const base = loadSystemPrompt().replace('{name}', cfg.VTUBER_NAME);
-  const custom = cfg.SYSTEM_PROMPT_CUSTOM || '';
+function getSystemPrompt(message, username) {
+  const base = renderPrompt(loadSystemPrompt(), username);
+  const custom = renderPrompt(cfg.SYSTEM_PROMPT_CUSTOM || '', username);
   const vts = cfg.VTS_PROMPT || '';
 
   let topicContext = '';
   if (cfg.TOPICS_ENABLED && topicManager && message) {
-    const topic = topicManager.detectTopic(message);
+    const topic = topicManager.detectTopic(message, username);
     if (topic) {
-      topicContext = '\n\n[CONTEXTO ESPECIAL - "' + topic.title + '"]\n' + topic.payload.system;
+      topicContext = '\n\nContexto del tema actual (no lo menciones explícitamente): ' + topic.payload.system;
       if (topic.payload.fewShots && topic.payload.fewShots.length > 0) {
-        topicContext += '\n\nEjemplos de cómo responder en este contexto:';
+        topicContext += '\n\nReferencias de tono (no las copies literalmente):';
         for (const fs of topic.payload.fewShots) {
           topicContext += '\nUsuario: ' + fs.user + '\nTú: ' + fs.assistant;
         }
@@ -157,10 +159,18 @@ function getSystemPrompt(message) {
     moodContext = moodSystem.getMoodContext();
   }
 
-  const tools = '\n\nHerramientas: web_search (internet), get_current_time (hora), take_screenshot (ver pantalla cuando te lo piden), get_running_apps (saber qué juegos/apps están abiertos en el PC)' +
-    (cfg.MEMORY_ENABLED ? ', search_memory (recordar conversaciones o datos de viewers), remember_memory (guardar datos personales memorable)' : '') + '.';
+  let openingsContext = '';
+  const recent = _recentOpenings.filter(Boolean).slice(-6);
+  if (recent.length) {
+    openingsContext = '\n\nNo empieces tu respuesta con estas fórmulas que ya usaste: ' +
+      recent.map(o => '"' + o + '"').join(', ') + '.';
+  }
 
-  return base + (custom ? '\n\n' + custom : '') + topicContext + moodContext + tools + (vts ? '\n\n' + vts : '');
+  const tools = '\n\nHerramientas disponibles: web_search (internet), get_current_time (hora), take_screenshot (ver pantalla cuando te lo piden), get_running_apps (saber qué juegos/apps están abiertos en el PC)' +
+    (cfg.MEMORY_ENABLED ? ', search_memory (recordar conversaciones o datos de viewers), remember_memory (guardar datos personales memorable)' : '') +
+    '. Úsalas en silencio: no anuncies que vas a buscar ni menciones las herramientas.';
+
+  return base + (custom ? '\n\n' + custom : '') + topicContext + moodContext + tools + openingsContext + (vts ? '\n\n' + vts : '');
 }
 
 function sanitizeUserId(name) {
@@ -170,6 +180,15 @@ function sanitizeUserId(name) {
 function truncate(content, max) {
   if (!content || content.length <= max) return content;
   return content.slice(0, max).trimEnd() + '…';
+}
+
+function addUsage(a, b) {
+  return {
+    prompt: (a.prompt || 0) + (b.prompt || 0),
+    completion: (a.completion || 0) + (b.completion || 0),
+    total: (a.total || 0) + (b.total || 0),
+    cacheHit: (a.cacheHit || 0) + (b.cacheHit || 0),
+  };
 }
 
 function emitStatus() {
@@ -186,11 +205,23 @@ function emitStatus() {
   });
 }
 
+function ensureVtuberModel(force) {
+  if (!force && vtubeModel && vtubeModel.modelName === cfg.VTS_MODEL_NAME) return vtubeModel;
+  try {
+    vtubeModel = new VTubeModel(cfg.VTS_MODEL_NAME, path.join(__dirname, 'model_dict.json'));
+    return vtubeModel;
+  } catch (e) {
+    vtubeModel = null;
+    console.warn('[VTUBER-AI] No se pudo cargar el modelo VTS "' + cfg.VTS_MODEL_NAME + '": ' + e.message);
+    return null;
+  }
+}
+
 function initVTS() {
   if (vtube?.connected && vtube?.authenticated) return;
   if (vtube) { vtube.disconnect(); vtube = null; }
+  ensureVtuberModel();
   try {
-    vtubeModel = new VTubeModel(cfg.VTS_MODEL_NAME, path.join(__dirname, 'model_dict.json'));
     vtube = new VTubeClient({
       host: cfg.VTS_HOST,
       port: cfg.VTS_PORT,
@@ -260,6 +291,10 @@ async function isHeld() {
 
 async function triggerVTSExpression(emotion, tempMs = 4000) {
   if (!vtube || !vtube.authenticated || !vtubeModel) return false;
+  if (emotion === 'neutral') {
+    await deactivateAllExpressions();
+    return true;
+  }
   const file = vtubeModel.expressionFile(emotion);
   if (!file) return false;
   try {
@@ -381,6 +416,9 @@ function init() {
   console.log('[VTUBER-AI] Memoria SQLite cargada ✅' + (embedder ? (' (embeddings: ' + embedder.model + ')') : ' (sin embeddings, solo keywords)'));
   console.log('[VTUBER-AI] Topics cargados (' + require('./topics').topics.length + ' topics) ✅');
   console.log('[VTUBER-AI] Sistema de mood activo ✅');
+  console.log('[VTUBER-AI] Memoria de conversación: ' + (cfg.MEMORY_ENABLED ? 'activada' : 'desactivada'));
+
+  ensureVtuberModel();
 
   if (cfg.VTS_AUTO_CONNECT) initVTS();
 
@@ -445,6 +483,8 @@ async function processMessage(username, content, skipLog, extraContext, skipChat
   if (!deepseek) return { error: 'No inicializado' };
 
   console.log('[VTUBER-AI] ' + username + ': ' + content);
+  // La memoria usa el username normalizado para que "Aimikaih" y "aimikaih" compartan historial.
+  const memoryUser = (username || 'anon').toLowerCase();
 
   let history = [];
   let profileContext = '';
@@ -453,7 +493,7 @@ async function processMessage(username, content, skipLog, extraContext, skipChat
   let summaryContext = '';
 
   if (cfg.MEMORY_ENABLED && memory) {
-    const smart = memory.getSmartContext(username, content, cfg.MAX_HISTORY_TURNS);
+    const smart = memory.getSmartContext(memoryUser, content, cfg.MAX_HISTORY_TURNS);
     history = smart.recentHistory.map(e => ({
       role: e.role,
       content: e.role === 'user' ? e.username + ': ' + e.content : e.content,
@@ -478,12 +518,12 @@ async function processMessage(username, content, skipLog, extraContext, skipChat
     if (smart.recentEpisodes && smart.recentEpisodes.length > 0) {
       summaryContext = '\n\nRESÚMENES DE STREAMS RECIENTES:\n' +
         smart.recentEpisodes.map(function(s) {
-          return '- [' + s.title + '] ' + s.summary;
+          return '- ' + s.title + ': ' + s.summary;
         }).join('\n');
     }
   }
 
-  let userContent = username + ': ' + content + timeTag();
+  let userContent = username + ': ' + content;
   if (VISION_HINT.test(content)) {
     userContent += VISION_TAG;
   }
@@ -491,7 +531,12 @@ async function processMessage(username, content, skipLog, extraContext, skipChat
     userContent += GAME_TAG;
   }
 
-  const systemPrompt = getSystemPrompt(content) + profileContext + knowledgeContext + userKnowledgeContext + summaryContext;
+  if (cfg.MOOD_ENABLED && moodSystem) {
+    moodSystem.processMessageContent(content);
+  }
+
+  const extra = extraContext ? '\n\nContexto adicional: ' + extraContext : '';
+  const systemPrompt = getSystemPrompt(content, username) + extra + profileContext + knowledgeContext + userKnowledgeContext + summaryContext;
 
   const messages = [
     { role: 'system', content: systemPrompt },
@@ -500,24 +545,45 @@ async function processMessage(username, content, skipLog, extraContext, skipChat
   ];
 
   if (cfg.MEMORY_ENABLED && !skipLog && memory) {
-    memory.logMessage(username, 'user', content, currentStreamId);
-  }
-
-  if (cfg.MOOD_ENABLED && moodSystem) {
-    moodSystem.processMessageContent(content);
+    memory.logMessage(memoryUser, 'user', content, currentStreamId);
   }
 
   try {
     const start = Date.now();
-    const result = await deepseek.complete({
-      messages,
+    const request = (msgs) => deepseek.complete({
+      messages: msgs,
       temperature: cfg.TEMPERATURE,
       maxTokens: cfg.MAX_TOKENS,
       userId: sanitizeUserId(username),
       userName: username,
     });
-    const elapsed = Date.now() - start;
 
+    let result = await request(messages);
+    let finalText = result.text || '';
+
+    if (cfg.RESPONSE_FILTER_ENABLED) {
+      const filtered = filterResponse(finalText);
+      finalText = filtered == null ? '' : filtered;
+    }
+
+    let displayText = cleanText(finalText);
+
+    if (!displayText) {
+      console.warn('[VTUBER-AI] Respuesta vacía o fuera de personaje; reintentando en personaje...');
+      const retry = await request([
+        ...messages,
+        { role: 'system', content: 'Tu respuesta anterior salió vacía o rompió el personaje. Responde ahora en personaje, en texto plano, sin corchetes y en una o dos oraciones.' },
+      ]);
+      result = { text: retry.text, usage: addUsage(result.usage, retry.usage) };
+      finalText = retry.text || '';
+      if (cfg.RESPONSE_FILTER_ENABLED) {
+        const filtered = filterResponse(finalText);
+        finalText = filtered == null ? '' : filtered;
+      }
+      displayText = cleanText(finalText);
+    }
+
+    const elapsed = Date.now() - start;
     const promptMiss = Math.max(0, result.usage.prompt - result.usage.cacheHit);
     const cost = (result.usage.cacheHit * 0.0028 + promptMiss * 0.14 + result.usage.completion * 0.28) / 1000000;
     console.log(
@@ -527,17 +593,15 @@ async function processMessage(username, content, skipLog, extraContext, skipChat
       '~$' + cost.toFixed(6)
     );
 
-    let finalText = result.text;
-    if (cfg.RESPONSE_FILTER_ENABLED) {
-      finalText = filterResponse(finalText);
+    if (!displayText) {
+      displayText = 'Mmm... mejor te dejo con la duda.';
     }
 
-    if (cfg.MEMORY_ENABLED && !skipLog && memory) {
-      memory.logMessage(cfg.VTUBER_NAME, 'assistant', finalText, currentStreamId);
-    }
-
-    let displayText = finalText;
     if (vtubeModel) {
+      const unknown = vtubeModel.unknownTags(finalText);
+      if (unknown.length) {
+        console.warn('[VTUBER-AI] Tags desconocidos descartados: ' + unknown.join(', '));
+      }
       const emotions = vtubeModel.extractEmotion(finalText);
       if (emotions.length) {
         console.log('[VTUBER-AI] Emociones detectadas: ' + emotions.join(', '));
@@ -546,7 +610,14 @@ async function processMessage(username, content, skipLog, extraContext, skipChat
           await new Promise(r => setTimeout(r, 100));
         }
       }
-      displayText = vtubeModel.removeEmotion(finalText) || finalText;
+    }
+
+    if (_recentOpenings.length >= 8) _recentOpenings.shift();
+    const opening = firstWords(displayText, 4);
+    if (opening && !_recentOpenings.includes(opening)) _recentOpenings.push(opening);
+
+    if (cfg.MEMORY_ENABLED && !skipLog && memory) {
+      memory.logMessage(memoryUser, 'assistant', displayText, currentStreamId);
     }
 
     const maxLen = 400;
@@ -661,6 +732,7 @@ function handleGetConfig(req, res) {
 function handleSaveConfig(req, res) {
   const body = req.body || {};
   const { API_KEY, SEARCH_API_KEY, EMBEDDING_API_KEY, EMBEDDING_MODEL, TEMPERATURE, MAX_TOKENS, MAX_HISTORY_TURNS, VTUBER_NAME, COMMAND, SYSTEM_PROMPT_BASE, SYSTEM_PROMPT_CUSTOM, VTS_HOST, VTS_PORT, VTS_PLUGIN_NAME, VTS_PLUGIN_DEV, VTS_MODEL_NAME, VTS_AUTO_CONNECT, VTS_TOKEN, MEMORY_ENABLED, MOOD_ENABLED, TOPICS_ENABLED, RESPONSE_FILTER_ENABLED, chatFilter } = body;
+  const previousMemory = cfg.MEMORY_ENABLED;
 
   if (API_KEY && typeof API_KEY === 'string' && API_KEY.trim()) {
     cfg.API_KEY = API_KEY.trim();
@@ -699,7 +771,10 @@ function handleSaveConfig(req, res) {
   if (VTS_PORT != null) cfg.VTS_PORT = parseInt(VTS_PORT, 10);
   if (VTS_PLUGIN_NAME) cfg.VTS_PLUGIN_NAME = VTS_PLUGIN_NAME;
   if (VTS_PLUGIN_DEV) cfg.VTS_PLUGIN_DEV = VTS_PLUGIN_DEV;
-  if (VTS_MODEL_NAME) cfg.VTS_MODEL_NAME = VTS_MODEL_NAME;
+  if (VTS_MODEL_NAME) {
+    cfg.VTS_MODEL_NAME = VTS_MODEL_NAME;
+    ensureVtuberModel(true);
+  }
   if (VTS_AUTO_CONNECT != null) cfg.VTS_AUTO_CONNECT = !!VTS_AUTO_CONNECT;
   if (VTS_TOKEN) cfg.VTS_TOKEN = VTS_TOKEN;
   if (MEMORY_ENABLED != null) cfg.MEMORY_ENABLED = !!MEMORY_ENABLED;
@@ -709,7 +784,13 @@ function handleSaveConfig(req, res) {
 
   if (chatFilter) updateFilterConfig(chatFilter);
 
-  if (VTS_AUTO_CONNECT || VTS_HOST || VTS_PORT || VTS_PLUGIN_NAME || VTS_PLUGIN_DEV || VTS_TOKEN) {
+  // Las tools de memoria viven dentro del cliente; hay que recrearlo al cambiar el flag.
+  if (MEMORY_ENABLED != null && cfg.MEMORY_ENABLED !== previousMemory && cfg.API_KEY) {
+    deepseek = createDeepSeekClient(cfg.API_KEY, cfg.SEARCH_API_KEY, { memory: cfg.MEMORY_ENABLED ? memory : null, embedder });
+    console.log('[VTUBER-AI] Memoria de conversación: ' + (cfg.MEMORY_ENABLED ? 'activada' : 'desactivada'));
+  }
+
+  if (VTS_AUTO_CONNECT || VTS_HOST || VTS_PORT || VTS_PLUGIN_NAME || VTS_PLUGIN_DEV || VTS_MODEL_NAME || VTS_TOKEN) {
     if (vtube) { vtube.disconnect(); vtube = null; }
     if (cfg.VTS_AUTO_CONNECT) initVTS();
   }
@@ -729,7 +810,7 @@ async function handleTest(req, res) {
     const start = Date.now();
     const result = await deepseek.complete({
       messages: [
-        { role: 'system', content: getSystemPrompt(content) },
+        { role: 'system', content: getSystemPrompt(content, 'viewer') },
         { role: 'user', content },
       ],
       temperature: cfg.TEMPERATURE,
@@ -738,10 +819,12 @@ async function handleTest(req, res) {
     });
     const elapsed = Date.now() - start;
 
-    let finalText = result.text;
-    if (cfg.RESPONSE_FILTER_ENABLED) finalText = filterResponse(finalText);
+    let finalText = result.text || '';
+    if (cfg.RESPONSE_FILTER_ENABLED) {
+      const filtered = filterResponse(finalText);
+      finalText = filtered == null ? '' : filtered;
+    }
 
-    let displayText = finalText;
     if (vtubeModel) {
       const emotions = vtubeModel.extractEmotion(finalText);
       if (emotions.length) {
@@ -750,9 +833,9 @@ async function handleTest(req, res) {
           await new Promise(r => setTimeout(r, 100));
         }
       }
-      displayText = vtubeModel.removeEmotion(finalText) || finalText;
     }
 
+    const displayText = cleanText(finalText) || 'Mmm... mejor te dejo con la duda.';
     const chatSent = await sendChatMessage(displayText);
     if (chatSent) {
       eventBus.emit('tts2:speak', { text: displayText, voice: '24', origin: 'bot' });
@@ -819,7 +902,7 @@ function handleClearMemory(req, res) {
   try {
     if (memory) {
       if (username) {
-        memory.clearUser(username);
+        memory.clearUser(username.toLowerCase());
         console.log('[VTUBER-AI] Memoria limpiada para ' + username);
       } else {
         memory.clearAll();

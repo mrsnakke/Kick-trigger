@@ -1,3 +1,25 @@
+> **Verificado contra la documentación oficial el 2026-10-19**
+>
+> - El alias `deepseek-flash` es el modelo vigente y hoy lo sirve **DeepSeek-V4.1-Flash-1017** (release del 2026-10-17). `deepseek-v4-pro` sigue disponible.
+> - Los nombres legacy `deepseek-v4-flash` y `deepseek-v4-flash-vision-exp` se aceptan, pero redirigen al Flash vigente.
+> - **Search & Fetch API** (nueva, abierta el 2026-10-17): `POST https://api.deepseek.com/v1/tools/search` y `POST https://api.deepseek.com/v1/tools/fetch`, con la misma API key. Se cobran por request, no por tokens.
+> - **Visión**: `deepseek-flash` acepta JPEG/PNG/GIF/WebP en `content` tipo `image_url` o `file`, solo en mensajes `user`. Tope de 1024 tokens por imagen.
+> - En `chat/completions`, `thinking` viene **enabled** por defecto. `frequency_penalty` y `presence_penalty` están deprecados.
+
+## Search & Fetch API (oficial)
+
+| API | Endpoint | Auth | Precio |
+|---|---|---|---|
+| Search | `POST https://api.deepseek.com/v1/tools/search` | `Authorization: Bearer <DEEPSEEK_API_KEY>` | $0.75 / 1000 requests |
+| Fetch | `POST https://api.deepseek.com/v1/tools/fetch` | `Authorization: Bearer <DEEPSEEK_API_KEY>` | $0.75 / 1000 requests |
+
+Search acepta `query`, `count` (1-50), `ori_question`, `localization` y `need_content`.
+Devuelve `results[]` con `title`, `url`, `snippet`, `summary`, `content`, `date` y `authority`.
+Fetch recibe `url` y devuelve `title` + `content` en Markdown.
+
+En este backend, `web_search` usa Search API oficial con `count: 5` y `need_content: false`
+(usa `summary`), y deja Tavily como respaldo opcional.
+
 Your First API Call
 The DeepSeek API uses an API format compatible with OpenAI/Anthropic. By modifying the configuration, you can use the OpenAI/Anthropic SDK or softwares compatible with the OpenAI/Anthropic API to access the DeepSeek API.
 
@@ -5,8 +27,8 @@ PARAM	VALUE
 base_url (OpenAI)	https://api.deepseek.com
 base_url (Anthropic)	https://api.deepseek.com/anthropic
 api_key	apply for an API key
-model*	deepseek-flash (V4.1-Flash — recommended, soporta visión nativa)
-deepseek-v4-pro (retirado 14 sep 2026, se rutara a V4.1-Flash)
+model*	deepseek-flash (V4.1-Flash-1017 - recommended, soporta visión nativa)
+deepseek-v4-pro (disponible para tareas complejas; más caro que Flash)
 deepseek-v4-flash / deepseek-v4-flash-vision-exp (aliases obsoletos, redirigen a deepseek-flash)
 * Usar `deepseek-flash` como modelo principal. Visión, tool calls y thinking mode soportados nativamente.
 
@@ -915,7 +937,7 @@ El modelo **`deepseek-flash`** (V4.1-Flash) soporta visión multimodal de forma 
 
 - **Identificador del modelo:** `deepseek-flash`
 - **Formatos soportados:** `JPEG`, `PNG`, `GIF` y `WebP` *(el formato se detecta a partir del contenido real del archivo, no por su extensión o tipo MIME)*.
-- **Facturación / Consumo de tokens:** Máximo **384 tokens de entrada por imagen** (las imágenes grandes se escalan automáticamente a ~800x800 px).
+- **Facturación / Consumo de tokens:** Máximo **1024 tokens de entrada por imagen**. Las imágenes grandes se escalan a un total aproximado de 1300×1300 px; las pequeñas se amplían manteniendo proporción.
 - **Compatibilidad de endpoints:**
   - OpenAI Chat Completions (`/chat/completions`)
   - OpenAI Responses API (`/responses`)

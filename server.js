@@ -362,15 +362,22 @@ server.listen(config.PORT, async () => {
         const venvPy = path.join(VOZ_ROOT, 'venv', 'Scripts', 'python.exe')
         const py = fs.existsSync(venvPy) ? venvPy : 'python'
         vozAttempts++
+        const vozLog = path.join(__dirname, 'logs', 'voz.log')
+        let vozOut = 'ignore'
+        try {
+          fs.mkdirSync(path.dirname(vozLog), { recursive: true })
+          vozOut = fs.openSync(vozLog, 'a')
+        } catch {}
         console.log(`[VOZ] Arrancando voice-chat en :${VOZ_PORT} (intento ${vozAttempts}/${VOZ_MAX})`)
         vozChild = spawn(py, ['-m', 'uvicorn', 'server:app', '--host', '127.0.0.1', '--port', String(VOZ_PORT)], {
           cwd: VOZ_ROOT,
           detached: true,
-          stdio: 'ignore',
+          stdio: ['ignore', vozOut, vozOut],
         })
         vozChild.unref()
         vozChild.on('exit', (code) => {
-          console.log(`[VOZ] Proceso Python terminó (code ${code})`)
+          if (typeof vozOut === 'number') try { fs.closeSync(vozOut) } catch {}
+          console.log(`[VOZ] Proceso Python terminó (code ${code}). Log: ${vozLog}`)
           vozChild = null
           if (code !== 0 && code !== null && vozAttempts < VOZ_MAX) {
             setTimeout(spawnVoz, 5000)
@@ -399,13 +406,11 @@ server.listen(config.PORT, async () => {
           const r = http.request(`http://127.0.0.1:${VOZ_PORT}/hotkey`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, timeout: 2000 })
           r.on('error', () => {})
           r.end(JSON.stringify({ event: 'start' }))
-          r.end(JSON.stringify({ event: 'start' }))
         } else if (!down && wasDown) {
           wasDown = false
           sse.broadcast({ type: 'voice-recording', _source: 'voice-chat', direction: 'stop' })
           const r = http.request(`http://127.0.0.1:${VOZ_PORT}/hotkey`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, timeout: 2000 })
           r.on('error', () => {})
-          r.end(JSON.stringify({ event: 'stop' }))
           r.end(JSON.stringify({ event: 'stop' }))
         }
         setTimeout(pollHotkey, 50)

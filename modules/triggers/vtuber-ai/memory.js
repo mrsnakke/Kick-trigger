@@ -2,6 +2,7 @@ const Database = require('better-sqlite3');
 const path = require('path');
 const fs = require('fs');
 const { cosine, vecToBytes, bytesToVec } = require('./embed');
+const { cleanText } = require('./text-utils');
 
 const DB_PATH = path.join(__dirname, '../../../data/grim-memory.db');
 const LOG_DIR = process.env.VTUBER_LOG_DIR || './logs/vtuber-ai';
@@ -261,7 +262,7 @@ class GrimMemory {
     const where = ['(' + conditions + ')'];
     const params = terms.map(t => '%' + t + '%');
     if (username) {
-      where.push('username = ?');
+      where.push('username = ? COLLATE NOCASE');
       params.push(username);
     }
     if (sinceMs) {
@@ -280,7 +281,7 @@ class GrimMemory {
       const where = ['messages_fts MATCH ?'];
       const params = [match];
       if (username) {
-        where.push('m.username = ?');
+        where.push('m.username = ? COLLATE NOCASE');
         params.push(username);
       }
       if (sinceMs) {
@@ -359,7 +360,7 @@ class GrimMemory {
       const where = ["v.kind = 'message'"];
       const params = [];
       if (username) {
-        where.push('m.username = ?');
+        where.push('m.username = ? COLLATE NOCASE');
         params.push(username);
       }
       if (sinceMs) {
@@ -556,9 +557,12 @@ class GrimMemory {
 
   _getRecentHistory(username, maxTurns) {
     const messages = this.db.prepare(
-      'SELECT role, content, username, timestamp FROM messages WHERE username = ? ORDER BY timestamp DESC LIMIT ?'
+      'SELECT role, content, username, timestamp FROM messages WHERE username = ? COLLATE NOCASE ORDER BY timestamp DESC LIMIT ?'
     ).all(username, maxTurns * 2).reverse();
-    for (const m of messages) m.content = truncate(m.content);
+    for (const m of messages) {
+      // Las respuestas viejas pueden tener tags de VTS; nunca deben volver al prompt.
+      m.content = truncate(m.role === 'assistant' ? cleanText(m.content) : m.content);
+    }
     return messages;
   }
 
@@ -571,7 +575,7 @@ class GrimMemory {
       try {
         return this.db.prepare(
           'SELECT content, username, timestamp, role FROM messages JOIN messages_fts ON messages_fts.rowid = messages.id ' +
-          'WHERE messages_fts MATCH ? AND username = ? ORDER BY bm25(messages_fts) ASC LIMIT 10'
+          'WHERE messages_fts MATCH ? AND username = ? COLLATE NOCASE ORDER BY bm25(messages_fts) ASC LIMIT 10'
         ).all(match, username).map(m => ({ ...m, content: truncate(m.content) }));
       } catch {
         /* cae a LIKE */
@@ -591,7 +595,7 @@ class GrimMemory {
   }
 
   _getUserProfile(username) {
-    return this.db.prepare('SELECT * FROM user_profiles WHERE username = ?').get(username);
+    return this.db.prepare('SELECT * FROM user_profiles WHERE username = ? COLLATE NOCASE').get(username);
   }
 
   _updateUserProfile(username) {
@@ -600,7 +604,7 @@ class GrimMemory {
     if (!existing) {
       this.db.prepare('INSERT INTO user_profiles (username, first_seen, last_seen, message_count) VALUES (?, ?, ?, 1)').run(username, ts, ts);
     } else {
-      this.db.prepare('UPDATE user_profiles SET last_seen = ?, message_count = message_count + 1 WHERE username = ?').run(ts, username);
+      this.db.prepare('UPDATE user_profiles SET last_seen = ?, message_count = message_count + 1 WHERE username = ? COLLATE NOCASE').run(ts, username);
     }
   }
 
@@ -724,13 +728,13 @@ class GrimMemory {
     const tx = this.db.transaction((u) => {
       const e = this._getEntity(u);
       if (e) {
-        this.db.prepare('DELETE FROM vectors WHERE kind = ? AND ref_id IN (SELECT id FROM relations WHERE subject_id = ? OR object_id = ? OR source_user = ?)').run('relation', e.id, e.id, u);
-        this.db.prepare('DELETE FROM relations WHERE subject_id = ? OR object_id = ? OR source_user = ?').run(e.id, e.id, u);
+        this.db.prepare("DELETE FROM vectors WHERE kind = ? AND ref_id IN (SELECT id FROM relations WHERE subject_id = ? OR object_id = ? OR LOWER(source_user) = LOWER(?))").run('relation', e.id, e.id, u);
+        this.db.prepare("DELETE FROM relations WHERE subject_id = ? OR object_id = ? OR LOWER(source_user) = LOWER(?)").run(e.id, e.id, u);
         this.db.prepare('DELETE FROM entities WHERE id = ?').run(e.id);
       }
-      this.db.prepare('DELETE FROM vectors WHERE kind = ? AND ref_id IN (SELECT id FROM messages WHERE username = ?)').run('message', u);
-      this.db.prepare('DELETE FROM messages WHERE username = ?').run(u);
-      this.db.prepare('DELETE FROM user_profiles WHERE username = ?').run(u);
+      this.db.prepare("DELETE FROM vectors WHERE kind = ? AND ref_id IN (SELECT id FROM messages WHERE LOWER(username) = LOWER(?))").run('message', u);
+      this.db.prepare('DELETE FROM messages WHERE LOWER(username) = LOWER(?)').run(u);
+      this.db.prepare('DELETE FROM user_profiles WHERE LOWER(username) = LOWER(?)').run(u);
     });
     tx(username);
   }
@@ -751,7 +755,7 @@ class GrimMemory {
     const vectors = count('vectors');
     return {
       totalMessages: messages,
-      totalUsers: this.db.prepare('SELECT COUNT(DISTINCT username) AS c FROM messages').get().c,
+      totalUsers: this.db.prepare("SELECT COUNT(DISTINCT LOWER(username)) AS c FROM messages WHERE role = 'user'").get().c,
       totalDays: this.db.prepare('SELECT COUNT(DISTINCT day) AS c FROM messages').get().c,
       totalKnowledge: count('relations'),
       totalRelations: count('relations'),

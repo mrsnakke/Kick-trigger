@@ -301,8 +301,9 @@ function handleChatMessage(evt) {
 eventBus.on('tts2:speak', ({ text, voice, origin }) => {
   if (!botActive || !text) return
   const vi = resolve(voice || '1', tts2Config.voiceAliases)
-  const oi = resolve(origin === 'bot' ? String(tts2Config.originOutputs?.bot || '0') : '0', tts2Config.outputAliases)
-  enqueue(text, vi, oi, origin || 'bot', false, voice || '1')
+  // No forzamos salida: dejamos que resolveOutput() aplique originOutputs según el
+  // origen (chat, bot, ...) para que cada uno respete su dispositivo configurado.
+  enqueue(text, vi, 0, origin || 'bot', false, voice || '1')
 })
 
 eventBus.on('chat.message.sent', handleChatMessage)
@@ -396,10 +397,12 @@ function handleGetStatus(req, res) {
 }
 
 async function handleSpeakNow(req, res) {
-  const { text, voice, output } = req.body
+  const { text, voice, output, origin } = req.body
   if (!text) return res.status(400).json({ error: 'text required' })
   let vi = resolve(voice ?? '1', tts2Config.voiceAliases)
-  const oi = resolve(output ?? '0', tts2Config.outputAliases)
+  // Si no se especifica `output`, respetamos originOutputs según el origen.
+  const hasOutput = output !== undefined
+  const oi = hasOutput ? resolve(output, tts2Config.outputAliases) : resolveOutput({ explicitOutput: false, origin, outputIndex: 0 })
   let voiceName = voiceNameForAlias(voice)
   // Respaldo: si está activo, todo usa Sabina
   if (data.config.FORCE_SABINA) { vi = resolve('1', tts2Config.voiceAliases); voiceName = VOICE_NAMES['1'] }

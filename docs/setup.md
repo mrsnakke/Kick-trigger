@@ -11,13 +11,14 @@
 
 ## Advertencia importante sobre la "base de datos"
 
-Este proyecto **NO usa base de datos (SQL/NoSQL)**. Toda la persistencia es en
-**archivos JSON** dentro del proyecto (ver [arquitectura.md](arquitectura.md#persistencia-dónde-guarda-cada-cosa-archivos-json)):
+Casi toda la persistencia es en **archivos JSON** dentro del proyecto (ver
+[arquitectura.md](arquitectura.md)):
 
 - `tokens.json` / `bot_tokens.json` — tokens OAuth de Kick
 - `modules/triggers/*/*-data.json`, `state.json`, `config.json` — config y datos de cada módulo
 - `modules/triggers/event-actions/chatters.json` — lista de chatters
-- `logs/vtuber-ai/*.jsonl` — historial de conversación de la IA
+- `data/grim-memory.db` — memoria SQLite de VTuber AI (mensajes, perfiles, episodios)
+- `logs/vtuber-ai/*.jsonl` — historial del simulador `simulate_test.js` (no producción)
 
 Para "conectar a la BD" = asegurarte de que estos archivos existan/estén bien (se crean
 automáticamente al guardar config). **No hay servidor de BD que arrancar.**
@@ -70,9 +71,11 @@ CF_DOMAIN=tudominio.ejemplo.com
 | Variable | Default | Descripción |
 |---|---|---|
 | `VTUBER_API_KEY` | — | Alias de la API key de DeepSeek |
-| `VTUBER_TEMPERATURE` | `1.0` | Creatividad de la IA |
-| `VTUBER_MAX_HISTORY` | `5` | Turnos de historial por usuario |
-| `VTUBER_MAX_TOKENS` | `512` | Máx. tokens de respuesta |
+| `SEARCH_API_KEY` | — | Opcional. Tavily como respaldo si DeepSeek Search falla |
+| `DEEPSEEK_MODEL` | `deepseek-flash` | Modelo de chat (`deepseek-flash` = V4.1-Flash-1017) |
+| `VTUBER_TEMPERATURE` | `0.9` | Creatividad de la IA |
+| `VTUBER_MAX_HISTORY` | `8` | Turnos de historial por usuario |
+| `VTUBER_MAX_TOKENS` | `300` | Máx. tokens de respuesta |
 | `VTUBER_NAME` | `Grim` | Nombre del personaje |
 | `VTUBER_COMMAND` | `!grim` | Comando del chat |
 

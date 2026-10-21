@@ -19,14 +19,14 @@ const PROMO_KEYWORDS = [
 ]
 
 const DEFAULT_MINIPROMPTS = {
-  'channel.chatter.first': '[EVENTO: PRIMER MENSAJE] @{username} dice: "{content}". Es su primer mensaje del día. Haz un saludo corto y dale la bienvenida. Máximo dos oraciones.',
-  'channel.followed': '[EVENTO: Nuevo seguidor] @{username} acaba de seguir el canal en Kick. Dale una bienvenida cálida y agradécele.',
-  'channel.subscription.new': '[EVENTO: Nueva suscripción] @{username} acaba de suscribirse al canal por primera vez. Muéstrate emocionada y agradécele mucho.',
-  'channel.subscription.renewal': '[EVENTO: Renovación] @{username} ha renovado su suscripción mensual. Agradécele por seguir apoyando.',
-  'channel.subscription.gifts': '[EVENTO: Suscripciones regaladas] @{username} ha regalado suscripciones a la comunidad. Agradece su generosidad.',
-  'channel.reward.redemption.updated': '[EVENTO: Canje de recompensa] @{username} ha canjeado "{reward_title}" con puntos de canal. Reacciona con emoción.',
-  'livestream.metadata.updated': '[EVENTO: Stream actualizado] Se cambió el título o categoría. Nuevo título: "{title}". Reacciona al cambio brevemente.',
-  'kicks.gifted': '[EVENTO: KICKS regalados] @{username} regaló {amount} KICKS en {count} aporte(s). Agradécele su generosidad con entusiasmo en una sola frase.'
+  'channel.chatter.first': 'Contexto: @{username} escribió su primer mensaje del día: "{content}". Reacciona a lo que dijo con una sola oración corta y con actitud. No empieces con "bienvenido", "hola" ni "qué gusto verte"; no des un saludo genérico. Si el mensaje no da para más, haz una pregunta o un comentario seco. No uses corchetes.',
+  'channel.followed': 'Contexto: @{username} acaba de seguir el canal. Agradécele en una o dos oraciones con una reacción específica, sin la misma fórmula de siempre. No empieces con "bienvenido". No uses corchetes.',
+  'channel.subscription.new': 'Contexto: @{username} acaba de suscribirse por primera vez. Reacciona con emoción genuina y agradécele en una o dos oraciones. Menciona algo concreto si el contexto lo permite. No uses corchetes.',
+  'channel.subscription.renewal': 'Contexto: @{username} renovó su suscripción. Agradécele por seguir apoyando en una o dos oraciones, con una variante distinta a la fórmula habitual. No uses corchetes.',
+  'channel.subscription.gifts': 'Contexto: @{username} regaló suscripciones a la comunidad. Agradece su generosidad en una o dos oraciones, sin sonar a plantilla. No uses corchetes.',
+  'channel.reward.redemption.updated': 'Contexto: @{username} canjeó "{reward_title}". Reacciona con una frase corta y específica a esa recompensa. No uses corchetes.',
+  'livestream.metadata.updated': 'Contexto: el stream cambió de título o categoría. Nuevo título: "{title}". Reacciona con un comentario breve y concreto. No uses corchetes.',
+  'kicks.gifted': 'Contexto: @{username} regaló {amount} KICKS en {count} aporte(s). Agradécele en una sola frase con entusiasmo; escribe la cantidad con letras. No uses corchetes.'
 }
 
 // Anti-spam de KICKS: agrupa por usuario, ignora gifts < kicksMinAmount y respeta cooldown por usuario.
@@ -141,7 +141,9 @@ async function onChatMessage(data) {
 
   let prompt = miniprompts['channel.chatter.first']
   if (!prompt) prompt = DEFAULT_MINIPROMPTS['channel.chatter.first']
-  prompt = prompt.replace(/\{username\}/g, username).replace(/\{content\}/g, content)
+  // Si el primer mensaje es un comando (!sp, etc.), la IA debe reaccionar al texto, no al comando.
+  const messageText = content.replace(/^!\S+\s*/, '').trim() || 'mandó un comando sin texto'
+  prompt = prompt.replace(/\{username\}/g, username).replace(/\{content\}/g, messageText)
 
   await vtuber.processMessage(username, prompt, true).catch(err => {
     console.error('[EVENT-ACTIONS] Error calling vtuber.processMessage:', err.message)

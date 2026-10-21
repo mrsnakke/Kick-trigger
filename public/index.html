@@ -1233,7 +1233,7 @@ label.tts-check { display: flex; }
           </label>
           <label style="display:flex;align-items:center;gap:6px;cursor:pointer;color:#c9d1d9;font-size:13px;user-select:none">
             <input type="checkbox" id="vtuber-topics-enabled" style="width:16px;height:16px;accent-color:#58a6ff">
-            📚 Temas dinámicos (12 topics)
+            📚 Temas dinámicos (lore)
           </label>
           <label style="display:flex;align-items:center;gap:6px;cursor:pointer;color:#c9d1d9;font-size:13px;user-select:none">
             <input type="checkbox" id="vtuber-filter-enabled" style="width:16px;height:16px;accent-color:#58a6ff">
@@ -1251,7 +1251,7 @@ label.tts-check { display: flex; }
     <details class="collapsible">
       <summary>📝 System Prompt Base <span style="color:#8b949e;font-weight:400;font-size:11px">(personalidad, reglas TTS, {name})</span></summary>
       <div class="body">
-        <div style="color:#484f58;font-size:11px;margin-bottom:6px">⚠️ Contiene <code>{name}</code> (se reemplaza automáticamente). Edita solo si sabes lo que haces.</div>
+        <div style="color:#484f58;font-size:11px;margin-bottom:6px">⚠️ Contiene <code>{name}</code> y <code>{username}</code> (se reemplazan automáticamente). Si lo dejas como está, se usa <code>prompts/vtuber-system.es.md</code>; si guardas, este texto reemplaza al archivo.</div>
         <textarea id="vtuber-system-prompt-base" style="width:100%;height:180px;padding:8px 10px;background:#0d1117;border:1px solid #30363d;border-radius:6px;color:#c9d1d9;font-size:12px;font-family:monospace;resize:vertical;line-height:1.5;overflow-y:auto"></textarea>
         <div style="display:flex;gap:6px;margin-top:6px">
           <button type="button" class="btn btn-sm" onclick="vtuberSaveBasePrompt()" style="color:#58a6ff">💾 Guardar base</button>

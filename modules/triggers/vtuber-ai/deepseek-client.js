@@ -3,6 +3,67 @@ const vision = require('../iA Vision/server');
 
 const VISION_PROMPT = 'Actúas como los ojos de Grim, una VTuber tsundere transmitiendo en vivo en Kick. Describe en español, en presente y con estilo de narración en vivo TODO lo relevante que ves en la pantalla, sea lo que sea que esté mostrando: un juego si hay gameplay, un video, un meme (lee su texto tal cual si se ve), una página web, el modelo VTuber, textos del chat, overlays, menús, errores o momentos graciosos. Sé específico y factual: NO inventes nada que no esté realmente en la pantalla. Si el contenido es un meme o video, describe lo que se ve con detalle para poder identificarlo después.'
 
+// deepseek-flash es el alias vigente de DeepSeek-V4.1-Flash-1017 (2026-10-17).
+const MODEL = process.env.DEEPSEEK_MODEL || 'deepseek-flash';
+
+// DeepSeek Search & Fetch API (2026-10-17). Usa la misma API key del modelo.
+const DEEPSEEK_SEARCH_URL = 'https://api.deepseek.com/v1/tools/search';
+const TAVILY_SEARCH_URL = 'https://api.tavily.com/search';
+const MAX_SEARCHES_PER_MESSAGE = 1;
+
+function short(text, max) {
+  const value = String(text || '').replace(/\s+/g, ' ').trim();
+  return value.length > max ? value.slice(0, max).trimEnd() + '…' : value;
+}
+
+async function searchWithDeepSeek(apiKey, query, question) {
+  const body = { query: short(query, 128), count: 5, need_content: false };
+  if (question) body.ori_question = short(question, 128);
+  const res = await fetch(DEEPSEEK_SEARCH_URL, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const details = short(await res.text(), 300);
+    throw new Error('DeepSeek Search HTTP ' + res.status + (details ? ': ' + details : ''));
+  }
+  const data = await res.json();
+  const results = Array.isArray(data.results) ? data.results : [];
+  if (!results.length) return null;
+  return results.slice(0, 5).map((r, index) => {
+    const summary = r.summary || r.snippet || '';
+    const date = r.date ? ' Fecha: ' + r.date.slice(0, 10) + '.' : '';
+    return (index + 1) + '. ' + (r.title || 'Sin título') + '\n' + (r.url || '') + '\n' + short(summary, 900) + date;
+  }).join('\n\n');
+}
+
+async function searchWithTavily(searchApiKey, query) {
+  const res = await fetch(TAVILY_SEARCH_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      api_key: searchApiKey,
+      query,
+      search_depth: 'basic',
+      include_answer: true,
+      max_results: 5,
+    }),
+  });
+  if (!res.ok) throw new Error('Tavily HTTP ' + res.status);
+  const data = await res.json();
+  if (data.answer) return data.answer;
+  if (data.results?.length) {
+    return data.results.map((r, index) =>
+      (index + 1) + '. ' + (r.title || 'Sin título') + '\n' + (r.url || '') + '\n' + short(r.content, 900)
+    ).join('\n\n');
+  }
+  return null;
+}
+
 function createDeepSeekClient(apiKey, searchApiKey, services) {
   if (!apiKey) throw new Error('VTUBER_API_KEY no configurada');
 
@@ -18,32 +79,36 @@ function createDeepSeekClient(apiKey, searchApiKey, services) {
 
   async function executeToolCall(toolCall, ctx) {
     if (toolCall.function.name === 'web_search') {
-      const { query } = JSON.parse(toolCall.function.arguments);
-      if (!searchApiKey) {
-        return 'La búsqueda en internet no está configurada. Pide al streamer que configure una API key de búsqueda.';
-      }
+      let query;
       try {
-        const res = await fetch('https://api.tavily.com/search', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            api_key: searchApiKey,
-            query,
-            search_depth: 'basic',
-            include_answer: true,
-            max_results: 5,
-          }),
-        });
-        if (!res.ok) return `Error en la búsqueda: ${res.status}`;
-        const data = await res.json();
-        if (data.answer) return data.answer;
-        if (data.results?.length) {
-          return data.results.map(r => `${r.title}: ${r.content}`).join('\n');
-        }
-        return 'No se encontraron resultados.';
+        ({ query } = JSON.parse(toolCall.function.arguments));
       } catch {
-        return 'Error al realizar la búsqueda web.';
+        return 'La búsqueda llegó sin una consulta válida.';
       }
+      if (!query || typeof query !== 'string') return 'La búsqueda llegó sin una consulta válida.';
+      if (ctx.searchCount >= MAX_SEARCHES_PER_MESSAGE) {
+        return 'Ya usaste el máximo de búsquedas para este mensaje. Responde con lo que encontraste o con lo que sabes.';
+      }
+      ctx.searchCount++;
+
+      // 1) API oficial de DeepSeek (recomendada). 2) Tavily como respaldo opcional.
+      try {
+        const result = await searchWithDeepSeek(apiKey, query, ctx.question);
+        if (result) return result;
+      } catch (e) {
+        console.warn('[VTUBER-AI] DeepSeek Search falló, probando respaldo:', e.message);
+      }
+
+      if (searchApiKey) {
+        try {
+          const result = await searchWithTavily(searchApiKey, query);
+          if (result) return result;
+        } catch (e) {
+          console.warn('[VTUBER-AI] Tavily falló:', e.message);
+        }
+      }
+
+      return 'No se encontraron resultados.';
     }
     if (toolCall.function.name === 'get_current_time') {
       const now = new Date();
@@ -117,7 +182,7 @@ function createDeepSeekClient(apiKey, searchApiKey, services) {
           type: 'function',
           function: {
             name: 'web_search',
-            description: 'Busca información actualizada en internet. Úsala solo cuando necesites datos recientes, verificar hechos o acceder a contenido que no está en tu conocimiento.',
+            description: 'Busca información actualizada en internet. Úsala SOLO cuando la respuesta dependa de datos recientes, verificables o que no están en tu conocimiento (noticias, precios, versiones, eventos). No la uses para charla casual, opiniones, albures, preguntas de cultura general que ya sabes, ni para “por si acaso”. Máximo una búsqueda por mensaje.',
             parameters: {
               type: 'object',
               properties: {
@@ -229,7 +294,7 @@ function createDeepSeekClient(apiKey, searchApiKey, services) {
 
       async function call(msg, withTools) {
         const p = {
-          model: 'deepseek-flash',
+          model: MODEL,
           messages: msg,
           temperature,
           max_tokens: maxTokens,
@@ -241,7 +306,9 @@ function createDeepSeekClient(apiKey, searchApiKey, services) {
         return client.chat.completions.create(p);
       }
 
-      const ctx = { username: userName };
+      const lastUser = [...messages].reverse().find(m => m.role === 'user');
+      const question = typeof lastUser?.content === 'string' ? lastUser.content : '';
+      const ctx = { username: userName, question, searchCount: 0 };
       const response = await call(messages, !noTools);
 
       if (!response.choices?.length) {

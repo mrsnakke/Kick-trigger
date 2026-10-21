@@ -49,8 +49,10 @@ de los **módulos** son routers montados bajo su sub-path.
 |---|---|---|
 | `/api/vtuber/status` | GET | Estado |
 | `/api/vtuber/config` | GET/POST | Config |
-| `/api/vtuber/test` | POST | Probar conexión |
+| `/api/vtuber/test` | POST | Probar respuesta (la envía al chat y al TTS) |
 | `/api/vtuber/memory/clear` | POST | Limpiar memoria |
+| `/api/vtuber/memory/stats` | GET | Estadísticas de memoria |
+| `/api/vtuber/mood` | GET | Estado de ánimo actual |
 | `/api/vtuber/vts/connect` | POST | Conectar VTube Studio |
 | `/api/vtuber/vts/disconnect` | POST | Desconectar VTS |
 | `/api/vtuber/vts/status` | GET | Estado VTS |

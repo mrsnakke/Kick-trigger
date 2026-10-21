@@ -13,6 +13,20 @@
       "response": "guia de leveleo 999 \nhttps://kick.com/mrsnakevt/videos/7f394619-d6a4-4768-a950-e95be27cb0ad?t=4531",
       "trigger": "",
       "enabled": true
+    },
+    {
+      "id": "b51efe9a",
+      "command": "!server",
+      "response": "Ereshkigal",
+      "trigger": "",
+      "enabled": true
+    },
+    {
+      "id": "0a2bd64c",
+      "command": "!amigo",
+      "response": "Snak [Ere]",
+      "trigger": "",
+      "enabled": true
     }
   ],
   "timers": [
@@ -21,7 +35,7 @@
       "message": "Usa el comando !daily para obtener llaves 10 🔑 para el !pull o !multi",
       "intervalMs": 600000,
       "enabled": true,
-      "lastSent": 1788649859230
+      "lastSent": 1792478340660
     }
   ]
 }

@@ -13,7 +13,7 @@ const MOOD_STATES = {
     ttsRate: 5,
   },
   tired: {
-    prompt: 'Es tarde y estás cansada. Habla más suave, haz comentarios de sueño, a veces bosteza.',
+    prompt: 'Es tarde y estás cansada. Habla más suave, con pereza y sin narrar acciones.',
     ttsRate: -15,
   },
 };
@@ -77,7 +77,8 @@ class MoodSystem {
       }
     }
     if (this.currentMood === 'neutral') return '';
-    return '\n\n[ESTADO DE ÁNIMO ACTUAL: ' + MOOD_STATES[this.currentMood].prompt + ']';
+    // Texto plano: los corchetes enseñaban al modelo a inventar etiquetas.
+    return '\n\nEstado de ánimo actual (no lo menciones explícitamente): ' + MOOD_STATES[this.currentMood].prompt;
   }
 
   getTtsRateAdjustment() {

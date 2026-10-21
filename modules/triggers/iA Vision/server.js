@@ -24,6 +24,9 @@ async function analyze(apiKey, prompt) {
     headers: { "Content-Type": "application/json", "Authorization": `Bearer ${apiKey}` },
     body: JSON.stringify({
       model: MODEL,
+      // La descripción de una captura no necesita cadena de pensamiento.
+      thinking: { type: "disabled" },
+      max_tokens: 500,
       messages: [{
         role: "user",
         content: [
@@ -35,7 +38,9 @@ async function analyze(apiKey, prompt) {
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 500)}`);
   const data = await res.json();
-  return data.choices[0].message.content;
+  const content = data?.choices?.[0]?.message?.content;
+  if (!content) throw new Error("DeepSeek no devolvió descripción de la imagen");
+  return content;
 }
 
 const SYSTEM_PROCESSES = new Set([
