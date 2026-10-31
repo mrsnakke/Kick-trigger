@@ -71,6 +71,10 @@ assert.equal(online.event, 'livestream.status.updated')
 assert.equal(online.payload.is_live, true)
 assert.equal(online.payload.title, 'jugando')
 
+const offline = check('StreamOffline', { broadcaster, channelId: '1000', createdAt: '2026-01-04T03:00:00Z' })
+assert.equal(offline.event, 'livestream.status.updated')
+assert.equal(offline.payload.is_live, false)
+
 const update = check('StreamUpdate', { broadcaster, channelId: '1000', status: 'nuevo título', game: { name: 'Fortnite' } })
 assert.equal(update.event, 'livestream.metadata.updated')
 assert.equal(update.payload.title, 'nuevo título')
@@ -82,7 +86,7 @@ assert.equal(hype.event, 'twitch.HypeTrainStart')
 assert.equal(hype.payload.total, 50)
 
 // Los 10 eventos del pedido, cada uno con su equivalencia de Kick.
-assert.equal(twitch.EVENT_TYPES.length, 10)
+assert.equal(twitch.EVENT_TYPES.length, 11)
 
 // -- Anti-loop: los eventos del propio bot no llegan al bus --
 process.env.STREAMERBOT_TWITCH_BOT_ID = '999'

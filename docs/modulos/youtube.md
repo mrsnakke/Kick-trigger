@@ -76,6 +76,19 @@ Para exponerlos, definilas en `.env` junto a las demás variables del proyecto.
 5. Nada más. La suscripción la hace el módulo solo (ver abajo), no hay que tocar nada en la UI
    para empezar a recibir eventos.
 
+## Habilitar / apagar desde el dashboard
+
+El puente se puede apagar cuando no estás transmitiendo en YouTube. En el dashboard, pestaña
+**⚙ Plataformas**, el switch de YouTube (o el badge `YT` de la barra superior) lo prende y
+apaga en caliente: no hace falta reiniciar el backend.
+
+- Apagado **no llama a `init()`**: no abre el WebSocket, no se suscribe, no reintenta cada 5s
+  y no escribe logs de reconexión.
+- La elección se guarda en `modules/platforms/platforms-data.json`.
+- Al encenderlo de nuevo se conecta solo, sin reiniciar.
+
+Ver [plataformas.md](plataformas.md) para el detalle del interruptor y sus endpoints.
+
 ## Suscripción: por qué la UI dice "Subscriptions 0"
 
 Streamer.bot **no manda ningún evento hasta que el cliente manda un `Subscribe`**. Conectarse no

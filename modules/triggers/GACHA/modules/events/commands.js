@@ -99,15 +99,95 @@ async function handleRedemption(payload, userId, userName, rewardTitle) {
 }
 
 // parse chat command: "!command arg1 arg2"
+// args conserva el texto original (nombres de personajes/usuarios) y lowerArgs
+// sirve para comparar palabras clave sin depender de mayúsculas.
 function parseCmd(text) {
-  const m = text.toLowerCase().trim().match(/^!(\S+)(?:\s+(.+))?$/)
+  const m = text.trim().match(/^!(\S+)(?:\s+(.+))?$/)
   if (!m) return null
-  return { cmd: m[1], args: (m[2] || '').trim() }
+  const args = (m[2] || '').trim()
+  return { cmd: m[1].toLowerCase(), args, lowerArgs: args.toLowerCase() }
+}
+
+// Búsqueda de personajes insensible a mayúsculas. Devuelve la clave canónica
+// de characterData (p. ej. "Zero Two") para no romper el resto del sistema.
+function findCharacterByName(name) {
+  const norm = String(name || '').trim().replace(/\s+/g, ' ').toLowerCase()
+  if (!norm) return null
+  const key = Object.keys(store.state.characterData).find(k => k.toLowerCase() === norm)
+  return key ? { key, char: store.state.characterData[key] } : null
 }
 
 // send a reply to chat
 async function reply(msg) {
   try { await sendAsBot(msg) } catch (e) { console.error('[CMDS] Failed to send chat message:', e.message) }
+}
+
+// ─── trades: helpers de chat ───
+
+function findUserByName(name) {
+  const wanted = String(name || '').replace(/^@/, '').trim().toLowerCase()
+  if (!wanted) return null
+  const entry = Object.entries(store.state.inventories)
+    .find(([, u]) => String(u.userName || '').toLowerCase() === wanted)
+  return entry ? { id: entry[0], user: entry[1] } : null
+}
+
+async function expireTradesIfNeeded() {
+  if (trades.expireTrades()) await store.saveTrades()
+}
+
+function replyChunks(msg, max = 460) {
+  if (msg.length <= 480) { reply(msg); return }
+  let rem = msg
+  while (rem.length > 0) {
+    if (rem.length <= max) { reply(rem); break }
+    let cut = rem.lastIndexOf(' ', max)
+    if (cut === -1) cut = max
+    reply(rem.slice(0, cut))
+    rem = rem.slice(cut + 1)
+  }
+}
+
+function tradeLine(t, viewerId) {
+  const isRecv = String(t.receivingId) === String(viewerId)
+  const other = isRecv ? t.offeringName : t.receivingName
+  const detail = t.type === 'gift'
+    ? (isRecv ? `te regala ${t.characterName}` : `regalas ${t.characterName}`)
+    : (isRecv ? `te da ${t.characterName} por ${t.receivingCharacter}` : `das ${t.characterName} por ${t.receivingCharacter}`)
+  const hours = Math.max(1, Math.ceil((new Date(t.expiresAt).getTime() - Date.now()) / 3600000))
+  return `#${t.shortId} ${isRecv ? 'RECIBIDO de' : 'ENVIADO a'} @${other}: ${detail} [${hours}h]`
+}
+
+// Resuelve el trade de un comando: #id, @usuario o el único pendiente.
+function resolveTradeArg(userId, arg, onlyReceived) {
+  const a = String(arg || '').trim()
+  if (a.startsWith('#')) return { trade: trades.findTradeByRef(a) }
+  if (a.startsWith('@')) {
+    const name = a.replace(/^@/, '').trim().toLowerCase()
+    const other = findUserByName(name)
+    if (other) return { trade: trades.findPendingWith(userId, other.id) }
+    // fallback: el userName del inventario puede estar desactualizado; comparar con el nombre guardado en el trade
+    const hit = Object.values(store.state.trades).find(t => t.status === 'pending' &&
+      ((String(t.receivingId) === String(userId) && String(t.offeringName || '').toLowerCase() === name) ||
+       (String(t.offeringId) === String(userId) && String(t.receivingName || '').toLowerCase() === name)))
+    return { trade: hit || null }
+  }
+  if (a) return { trade: trades.findTradeByRef(a) }
+  const { sent, received } = trades.getTradesForPlayer(userId)
+  const pending = (onlyReceived ? received : [...received, ...sent]).filter(t => t.status === 'pending')
+  if (pending.length === 0) return { error: 'no tienes trades pendientes.' }
+  if (pending.length > 1) return { error: 'tienes varios trades pendientes; usa @usuario o #id.' }
+  return { trade: pending[0] }
+}
+
+// `!trade` sin argumentos: instrucciones completas (intercambio + regalo).
+function tradeHelp() {
+  reply('📖 TRADE 5⭐ — 1) Escribe: !trade @usuario TU_CARTA por SU_CARTA ｜ 2) La otra persona escribe: !ta @tuUsuario (o solo !ta si tiene 1 pendiente) ｜ 3) Las dos cartas se intercambian al instante.')
+  reply('🎁 REGALO 5⭐ — 1) Escribe: !regalar @usuario TU_CARTA ｜ 2) La otra persona escribe: !ta @tuUsuario ｜ Ver pendientes: !trades ｜ Rechazar/cancelar: !tr @usuario ｜ Ej: !trade @Fulano Zero Two por Rem')
+}
+
+function giftHelp() {
+  reply('🎁 REGALO 5⭐ — 1) Escribe: !regalar @usuario TU_CARTA ｜ 2) La otra persona acepta con !ta @tuUsuario ｜ 3) La carta pasa al instante. ｜ Ver pendientes: !trades')
 }
 
 // ─── register event handlers ───
@@ -124,7 +204,7 @@ bus.on('chat.message.sent', async (data) => {
   const parsed = parseCmd(content)
   if (!parsed) return
 
-  const { cmd, args } = parsed
+  const { cmd, args, lowerArgs } = parsed
 
   try {
     switch (cmd) {
@@ -142,6 +222,9 @@ bus.on('chat.message.sent', async (data) => {
         for (const text of texts) {
           reply(`@${userName} ${text}`)
         }
+        const { sent, received } = trades.getTradesForPlayer(userId)
+        const pending = [...sent, ...received].filter(t => t.status === 'pending').length
+        if (pending > 0) reply(`@${userName} 📬 Tienes ${pending} trade(s) pendiente(s). Usa !trades`)
         break
       }
 
@@ -223,50 +306,121 @@ case 'multi':
       }
 
       case 'trade': {
-        // !trade <charName> por <charName> @user
-        const tradeMatch = args.match(/^(.+?)\s+por\s+(.+?)\s+@(\S+)$/i)
-        if (!tradeMatch) { reply(`@${userName} formato: !trade <tu_personaje> por <su_personaje> @usuario`); break }
-        const offeringChar = tradeMatch[1].trim()
-        const receivingChar = tradeMatch[2].trim()
-        const receivingName = tradeMatch[3].replace('@', '').trim()
-        // find receiving user
-        const recvEntry = Object.entries(store.state.inventories).find(([id, u]) =>
-          u.userName?.toLowerCase() === receivingName.toLowerCase()
-        )
-        if (!recvEntry) { reply(`@${userName} usuario @${receivingName} no encontrado.`); break }
-        const [recvId] = recvEntry
-        try {
-          const t = await trades.createTrade(userId, userName, recvId, receivingName, offeringChar)
-          reply(`@${userName} trade creado! ID: ${t.id.slice(0, 8)} — ${offeringChar} por ${receivingChar} con @${receivingName}`)
-          // also notify overlay
-          broadcast({ event: 'trade_created', data: t })
-        } catch (e) {
-          reply(`@${userName} ${e.message}`)
+        await expireTradesIfNeeded()
+        if (!args || /^(help|ayuda|\?)$/i.test(args)) { tradeHelp(); break }
+
+        let offeringChar, receivingChar, receivingName
+        const newFmt = args.match(/^@(\S+)\s+(.+?)\s+por\s+(.+)$/i)
+        if (newFmt) {
+          receivingName = newFmt[1].trim()
+          offeringChar = newFmt[2].trim()
+          receivingChar = newFmt[3].trim()
+        } else {
+          // compatibilidad con el formato viejo: !trade <mi> por <su> @usuario
+          const oldFmt = args.match(/^(.+?)\s+por\s+(.+?)\s+@(\S+)$/i)
+          if (!oldFmt) {
+            reply(`@${userName} formato: !trade @usuario TU_CARTA por SU_CARTA (escribe !trade para ver la ayuda)`)
+            break
+          }
+          offeringChar = oldFmt[1].trim()
+          receivingChar = oldFmt[2].trim()
+          receivingName = oldFmt[3].trim()
         }
+
+        const recv = findUserByName(receivingName)
+        if (!recv) {
+          reply(`@${userName} usuario @${receivingName.replace(/^@/, '')} no encontrado. Debe haber usado el gacha al menos una vez.`)
+          break
+        }
+        if (String(recv.id) === String(userId)) { reply(`@${userName} no puedes tradear contigo mismo.`); break }
+
+        try {
+          const t = await trades.createTrade(userId, userName, recv.id, recv.user.userName || receivingName, offeringChar, receivingChar)
+          reply(`📨 @${userName} propone a @${t.receivingName}: ${t.characterName} ↔ ${t.receivingCharacter} (5⭐). @${t.receivingName}, escribe !ta @${userName} para aceptar o !tr @${userName} para rechazar.`)
+          broadcast({ event: 'trade_created', data: t })
+        } catch (e) { reply(`@${userName} ${e.message}`) }
         break
       }
 
+      case 'regalar':
+      case 'gift':
+      case 'dar': {
+        await expireTradesIfNeeded()
+        if (!args || /^(help|ayuda|\?)$/i.test(args)) { giftHelp(); break }
+
+        const giftMatch = args.match(/^@(\S+)\s+(.+)$/)
+        if (!giftMatch) {
+          reply(`@${userName} formato: !regalar @usuario TU_CARTA (escribe !trade para ver la ayuda)`)
+          break
+        }
+        const recv = findUserByName(giftMatch[1])
+        if (!recv) { reply(`@${userName} usuario @${giftMatch[1].replace(/^@/, '')} no encontrado.`); break }
+        if (String(recv.id) === String(userId)) { reply(`@${userName} no puedes regalarte una carta a ti mismo.`); break }
+
+        try {
+          const t = await trades.createTrade(userId, userName, recv.id, recv.user.userName || giftMatch[1], giftMatch[2].trim(), null)
+          reply(`🎁 @${userName} regala ${t.characterName} (5⭐) a @${t.receivingName}. @${t.receivingName}, escribe !ta @${userName} para aceptar o !tr @${userName} para rechazar.`)
+          broadcast({ event: 'trade_created', data: t })
+        } catch (e) { reply(`@${userName} ${e.message}`) }
+        break
+      }
+
+      case 'trades': {
+        await expireTradesIfNeeded()
+        const { sent, received } = trades.getTradesForPlayer(userId)
+        const pending = [...received, ...sent].filter(t => t.status === 'pending')
+        if (pending.length === 0) {
+          reply(`@${userName} no tienes trades pendientes. Usa !trade para ver cómo tradear.`)
+          break
+        }
+        replyChunks(`@${userName} 📬 Trades pendientes: ${pending.map(t => tradeLine(t, userId)).join(' ｜ ')}`)
+        break
+      }
+
+      case 'ta':
+      case 'taceptar':
       case 'aceptar_trade':
       case 'accept_trade': {
-        const tid = args.trim()
-        if (!tid) { reply(`@${userName} uso: !aceptar_trade <ID>`); break }
+        await expireTradesIfNeeded()
+        const { trade, error } = resolveTradeArg(userId, args, true)
+        if (error) { reply(`@${userName} ${error}`); break }
+        if (!trade) { reply(`@${userName} no encontré ese trade. Usa !trades para ver los pendientes.`); break }
+        if (String(trade.receivingId) !== String(userId)) {
+          reply(`@${userName} ese trade no es para ti (lo enviaste tú o es de otra persona).`)
+          break
+        }
         try {
-          const t = await trades.acceptTrade(tid, userId)
-          reply(`@${userName} trade ${t.id.slice(0, 8)} aceptado! Recibiste ${t.characterName}`)
+          const t = await trades.acceptTrade(trade.id, userId)
+          const done = t.type === 'gift'
+            ? `🎁 @${t.offeringName} regaló ${t.characterName} a @${t.receivingName}.`
+            : `✅ @${t.offeringName} y @${t.receivingName} intercambiaron ${t.characterName} ↔ ${t.receivingCharacter}.`
+          reply(done)
           broadcast({ event: 'trade_updated', data: t })
         } catch (e) { reply(`@${userName} ${e.message}`) }
         break
       }
 
+      case 'tr':
+      case 'trechazar':
       case 'rechazar_trade':
       case 'reject_trade': {
-        const tid2 = args.trim()
-        if (!tid2) { reply(`@${userName} uso: !rechazar_trade <ID>`); break }
+        await expireTradesIfNeeded()
+        const { trade, error } = resolveTradeArg(userId, args, false)
+        if (error) { reply(`@${userName} ${error}`); break }
+        if (!trade) { reply(`@${userName} no encontré ese trade. Usa !trades para ver los pendientes.`); break }
         try {
-          const t = await trades.cancelTrade(tid2, userId)
-          reply(`@${userName} trade ${t.id.slice(0, 8)} cancelado.`)
+          const t = await trades.cancelTrade(trade.id, userId)
+          const isReceiver = String(t.receivingId) === String(userId)
+          const other = isReceiver ? t.offeringName : t.receivingName
+          reply(`@${userName} ${isReceiver ? 'rechazó' : 'canceló'} el trade #${t.shortId} con @${other}.`)
           broadcast({ event: 'trade_updated', data: t })
         } catch (e) { reply(`@${userName} ${e.message}`) }
+        break
+      }
+
+      case 'gachahelp': {
+        reply(`@${userName} 🎴 GACHA: !daily ｜ !pull / !multi ｜ !inventario ｜ !lista ｜ !top ｜ !pj <carta> ｜ !Sinv ｜ !trades`)
+        tradeHelp()
         break
       }
 
@@ -291,10 +445,11 @@ case 'multi':
         const targetEntry = Object.entries(store.state.inventories).find(([id, u]) => u.userName?.toLowerCase() === target.replace('@', '').toLowerCase())
         if (!targetEntry) { reply(`@${userName} usuario @${target} no encontrado.`); break }
         const [targetId] = targetEntry
-        const char = store.state.characterData[charName]
-        if (!char) { reply(`@${userName} personaje "${charName}" no existe.`); break }
+        const found = findCharacterByName(charName)
+        if (!found) { reply(`@${userName} personaje "${charName}" no existe.`); break }
+        const char = found.char
         await inventory.addCharacters(targetId, [{ ...char, rarity: char.rarity }], targetEntry[1].userName)
-        reply(`@${userName} ${charName} (${char.rarity}) dado a @${targetEntry[1].userName || targetId}`)
+        reply(`@${userName} ${char.name || found.key} (${char.rarity}) dado a @${targetEntry[1].userName || targetId}`)
         break
       }
 
@@ -339,7 +494,7 @@ case 'multi':
 
       case 'setprob': {
         if (!isMod(sender)) { reply(`@${userName} solo moderadores.`); break }
-        const [rarity, valStr] = args.split(/\s+/)
+        const [rarity, valStr] = lowerArgs.split(/\s+/)
         const val = parseFloat(valStr)
         if (!rarity || isNaN(val)) { reply(`@${userName} uso: !setprob <rareza> <valor>`); break }
         const cfg = store.state.gachaConfig
@@ -353,18 +508,19 @@ case 'multi':
 
       case 'setstock': {
         if (!isMod(sender)) { reply(`@${userName} solo moderadores.`); break }
-        const [charName3, stockStr] = args.split(/\s+/)
-        const stock = parseInt(stockStr, 10)
-        if (!charName3 || isNaN(stock)) { reply(`@${userName} uso: !setstock <personaje> <stock>`); break }
-        if (!store.state.characterData[charName3]) { reply(`@${userName} personaje no existe.`); break }
-        await store.setStock(charName3, stock)
-        reply(`@${userName} stock ${charName3} = ${stock}`)
+        const stockMatch = args.match(/^(.+?)\s+(-?\d+)$/)
+        if (!stockMatch) { reply(`@${userName} uso: !setstock <personaje> <stock>`); break }
+        const foundStock = findCharacterByName(stockMatch[1])
+        const stock = parseInt(stockMatch[2], 10)
+        if (!foundStock) { reply(`@${userName} personaje no existe.`); break }
+        await store.setStock(foundStock.key, stock)
+        reply(`@${userName} stock ${foundStock.key} = ${stock}`)
         break
       }
 
       case 'banner': {
         if (!isMod(sender)) { reply(`@${userName} solo moderadores.`); break }
-        const [bannerType] = args.split(/\s+/)
+        const [bannerType] = lowerArgs.split(/\s+/)
         if (!['standard', 'seasonal'].includes(bannerType)) { reply(`@${userName} uso: !banner <standard|seasonal>`); break }
         const b = store.state[bannerType === 'standard' ? 'standardBanner' : 'seasonalBanner']
         const lines = Object.entries(b).map(([r, arr]) => `${r}: ${arr.length} (${arr.join(', ')})`)
@@ -374,14 +530,18 @@ case 'multi':
 
       case 'seasonal': {
         if (!isMod(sender)) { reply(`@${userName} solo moderadores.`); break }
-        const [action, ...rest] = args.split(/\s+/)
-        if (action === 'add' && rest.length >= 2) {
-          const charName4 = rest[0]
-          const stock4 = parseInt(rest[1], 10)
-          if (!store.state.characterData[charName4]) { reply(`@${userName} personaje no existe.`); break }
+        const [action] = lowerArgs.split(/\s+/)
+        const restArgs = args.replace(/^\S+\s*/, '').trim()
+        if (action === 'add') {
+          const addMatch = restArgs.match(/^(.+?)\s+(\d+)$/)
+          if (!addMatch) { reply(`@${userName} uso: !seasonal add <personaje> <stock>`); break }
+          const stock4 = parseInt(addMatch[2], 10)
+          const found4 = findCharacterByName(addMatch[1])
+          if (!found4) { reply(`@${userName} personaje no existe.`); break }
+          const charName4 = found4.key
           const all = store.getAllSeasonalCharacters()
           if (all.find(c => c.name === charName4)) { reply(`@${userName} ya está en seasonal.`); break }
-          const charData = store.state.characterData[charName4]
+          const charData = found4.char
           const rarity = typeof charData.rarity === 'number' ? `${charData.rarity}_star` : (charData.rarity || '5_star')
           const season = store.getOrCreateSeason()
           season.characters.push({ name: charName4, rarity, stock: stock4 })
@@ -389,8 +549,10 @@ case 'multi':
           if (!store.state.seasonalBanner[rarity].includes(charName4)) store.state.seasonalBanner[rarity].push(charName4)
           await store.saveBanner('seasonal')
           reply(`@${userName} ${charName4} añadido a ${season.label} (stock ${stock4})`)
-        } else if (action === 'remove' && rest[0]) {
-          const charName5 = rest[0]
+        } else if (action === 'remove' && restArgs) {
+          const found5 = findCharacterByName(restArgs)
+          if (!found5) { reply(`@${userName} personaje no existe.`); break }
+          const charName5 = found5.key
           for (const s of store.state.seasonData.seasons) s.characters = s.characters.filter(c => c.name !== charName5)
           store.state.seasonalBanner['5_star'] = (store.state.seasonalBanner['5_star'] || []).filter(c => c !== charName5)
           await store.saveBanner('seasonal')
@@ -405,13 +567,16 @@ case 'multi':
         if (!isMod(sender)) { reply(`@${userName} solo moderadores.`); break }
         if (userLocks.size > 0) { reply(`@${userName} no se puede recargar: hay tiradas en curso.`); break }
         await store.init()
+        trades.normalizeAll()
+        trades.expireTrades()
+        await store.saveTrades()
         reply(`@${userName} datos recargados desde disco.`)
         break
       }
 
       case 'cleardata': {
         if (!isMod(sender)) { reply(`@${userName} solo moderadores.`); break }
-        if (args.trim() !== 'confirm') { reply(`@${userName} uso: !cleardata confirm (ELIMINA TODO)`); break }
+        if (lowerArgs !== 'confirm') { reply(`@${userName} uso: !cleardata confirm (ELIMINA TODO)`); break }
         store.state.inventories = {}
         store.state.trades = {}
         store.state.tradeHistory = []
@@ -433,9 +598,10 @@ case 'multi':
       case 'charinfo': {
         const name = args.trim()
         if (!name) { reply(`@${userName} uso: !charinfo <personaje>`); break }
-        const c = store.state.characterData[name]
-        if (!c) { reply(`@${userName} personaje no encontrado.`); break }
-        const banner = store.findBannerForChar(name) || 'unknown'
+        const found = findCharacterByName(name)
+        if (!found) { reply(`@${userName} personaje no encontrado.`); break }
+        const c = found.char
+        const banner = store.findBannerForChar(found.key) || 'unknown'
         reply(`@${userName} ${c.name} | ${c.rarity} | ${banner} | stock: ${c.stock ?? '∞'}`)
         break
       }

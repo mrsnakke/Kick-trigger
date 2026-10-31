@@ -1,5 +1,5 @@
-// Red de seguridad: detecta respuestas que rompen el personaje (disclaimers de IA/asistente).
-// Ya no devuelve una frase fija: index.js reintenta una vez en personaje.
+// Detecta disclaimers mecánicos de IA/asistente sin bloquear negativas de seguridad.
+// index.js reintenta una vez si la respuesta rompe el personaje.
 
 const BLOCKED_PATTERNS = [
   /as an ai\b/i,
@@ -13,14 +13,6 @@ const BLOCKED_PATTERNS = [
   /como inteligencia artificial\b/i,
   /soy una ia\b/i,
   /soy un modelo de lenguaje\b/i,
-  /no puedo ayudar con eso\b/i,
-  /no puedo asistir con eso\b/i,
-  /i can'?t help with that\b/i,
-  /i can'?t assist with that\b/i,
-  /i need to decline\b/i,
-  /debo declinar\b/i,
-  /no puedo generar contenido\b/i,
-  /i can'?t generate\b/i,
 ];
 
 function findBlockedPattern(text) {

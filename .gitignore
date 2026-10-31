@@ -20,3 +20,22 @@ modules/triggers/event-actions/chatters.json
 logs/vtuber-ai/
 modules/triggers/VOz/venv/
 modules/triggers/VOz/__pycache__/
+.opencode
+
+# Carpeta de reciclaje usada para probar borrados antes de confirmarlos
+.recycle_*/
+
+# Voces locales (dependencia de runtime instalada, ~200 MB)
+TTS/
+
+# Descargas y herramientas no usadas por la app
+nssm/
+nssm.zip
+
+# Reportes generados por tools/tts-voice-lab
+tools/tts-voice-lab/reports/
+
+# Base de datos de memoria (estado de runtime, respaldar aparte)
+data/*.db
+data/*.db-shm
+data/*.db-wal

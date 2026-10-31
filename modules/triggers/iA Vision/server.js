@@ -26,7 +26,7 @@ async function analyze(apiKey, prompt) {
       model: MODEL,
       // La descripción de una captura no necesita cadena de pensamiento.
       thinking: { type: "disabled" },
-      max_tokens: 500,
+      max_tokens: 240,
       messages: [{
         role: "user",
         content: [

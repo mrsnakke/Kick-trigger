@@ -43,4 +43,32 @@ function firstWords(text, count = 4) {
     .join(' ');
 }
 
-module.exports = { extractBracketTags, stripBracketTags, cleanText, firstWords };
+// Recorte duro para que una respuesta casual no se convierta en un párrafo.
+// Prefiere terminar en el último punto/cierre antes del límite.
+function limitReply(text, maxChars = 320) {
+  const value = cleanText(text);
+  if (!value) return '';
+  const max = Math.max(20, Number(maxChars) || 320);
+  if (value.length <= max) return value;
+
+  const window = value.slice(0, max + 1);
+  const sentenceEnd = Math.max(
+    window.lastIndexOf('. '),
+    window.lastIndexOf('! '),
+    window.lastIndexOf('? '),
+    window.lastIndexOf('.\n'),
+    window.lastIndexOf('!\n'),
+    window.lastIndexOf('?\n')
+  );
+  if (sentenceEnd >= Math.floor(max * 0.45)) {
+    return window.slice(0, sentenceEnd + 1).trim();
+  }
+
+  let cut = value.slice(0, max);
+  const lastSpace = cut.lastIndexOf(' ');
+  if (lastSpace >= Math.floor(max * 0.6)) cut = cut.slice(0, lastSpace);
+  cut = cut.replace(/[\s,;:.\-–—]+$/, '').trim();
+  return cut ? cut + '…' : value.slice(0, max).trim();
+}
+
+module.exports = { extractBracketTags, stripBracketTags, cleanText, firstWords, limitReply };

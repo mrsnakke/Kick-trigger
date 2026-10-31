@@ -24,14 +24,17 @@ assert.equal(check('MembershipGift', { eventId: 'e6', count: 3, user, broadcast 
 assert.equal(check('GiftMembershipReceived', { eventId: 'e7', user, gifter: user, broadcast }).event, 'channel.subscription.gifts')
 assert.equal(check('MemberMileStone', { eventId: 'e8', months: 12, user, broadcast }).event, 'channel.subscription.renewal')
 assert.equal(check('BroadcastStarted', { broadcast }).payload.is_live, true)
+const ended = check('BroadcastEnded', { broadcast, actualEndTime: '2026-01-01T03:00:00Z' })
+assert.equal(ended.event, 'livestream.status.updated')
+assert.equal(ended.payload.is_live, false)
 
 // El alias con la S mayúscula es el que emite Streamer.bot de verdad.
 const alias = check('MemberMileStone', { eventId: 'e8', months: 12, user, broadcast })
 assert.equal(alias.event, 'channel.subscription.renewal')
 assert.equal(alias.payload.subscriber.user_id, 'UC123')
 
-// Los 10 eventos del pedido, más el alias, deben estar mapeados.
-assert.equal(youtube.EVENT_TYPES.length, 11)
+// Los 10 eventos del pedido, más el alias y el cierre del directo, deben estar mapeados.
+assert.equal(youtube.EVENT_TYPES.length, 12)
 assert.equal(youtube.normalize('AlgoQueNoExiste', {}), null)
 
 // -- Emotes: TTS2 no limpia el formato :nombre: de YouTube, lo hacemos acá --

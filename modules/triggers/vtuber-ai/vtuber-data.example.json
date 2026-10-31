@@ -3,9 +3,10 @@
   "SEARCH_API_KEY": "TU_SEARCH_API_KEY",
   "EMBEDDING_API_KEY": "TU_GEMINI_API_KEY",
   "EMBEDDING_MODEL": "gemini-embedding-001",
-  "TEMPERATURE": 0.9,
-  "MAX_TOKENS": 300,
-  "MAX_HISTORY_TURNS": 8,
+  "TEMPERATURE": 0.85,
+  "MAX_TOKENS": 240,
+  "MAX_REPLY_CHARS": 320,
+  "MAX_HISTORY_TURNS": 6,
   "VTUBER_NAME": "Grim",
   "COMMAND": "!grim",
   "SYSTEM_PROMPT_BASE": null,
@@ -17,9 +18,19 @@
   "VTS_MODEL_NAME": "Grim",
   "VTS_AUTO_CONNECT": true,
   "VTS_TOKEN": "",
-  "VTS_PROMPT": "## Etiquetas de emoción (VTube Studio)\n\nPuedes añadir como máximo UNA etiqueta de emoción por respuesta, solo al inicio o al final del mensaje. Usa únicamente una de esta lista:\n[joy] alegría, [sadness] tristeza, [anger] enojo, [surprise] sorpresa, [blush] sonrojo o coqueteo, [lengua] burla, [yandere] enojo intenso, [antifaz] antifaz, [atadas] manos atadas, [latigo] látigo, [naipes] naipes, [neutral] neutral.\n\nReglas:\n- Nunca inventes etiquetas ni uses corchetes para otra cosa.\n- No expliques ni menciones la etiqueta en el texto.\n- Si no hay una emoción clara, no pongas etiqueta.\n- La etiqueta se elimina antes de enviar el mensaje al chat y al TTS.",
+  "VTS_PROMPT": "## Etiquetas de emoción (VTube Studio)\n\nPuedes añadir como máximo UNA etiqueta de emoción por respuesta, solo al inicio o al final del mensaje. Usa únicamente una de esta lista:\n[joy] alegría, [sadness] tristeza, [anger] molestia leve, [surprise] sorpresa, [blush] sonrojo o coqueteo, [lengua] burla, [antifaz] antifaz, [atadas] manos atadas, [latigo] látigo, [naipes] naipes, [neutral] neutral.\n\nReglas:\n- Nunca inventes etiquetas ni uses corchetes para otra cosa.\n- No expliques ni menciones la etiqueta en el texto.\n- Si no hay una emoción clara, no pongas etiqueta.\n- La etiqueta se elimina antes de enviar el mensaje al chat y al TTS.",
   "MEMORY_ENABLED": true,
   "MOOD_ENABLED": true,
   "TOPICS_ENABLED": true,
-  "RESPONSE_FILTER_ENABLED": true
+  "RESPONSE_FILTER_ENABLED": true,
+  "PROACTIVE_CHAT_ENABLED": true,
+  "PROACTIVE_CHAT_IDLE_MINUTES": 5,
+  "ACTIONS_ENABLED": true,
+  "ACTION_PERMISSIONS": {
+    "play_song": "mod",
+    "skip_song": "mod"
+  },
+  "CURRENT_OUTFIT": "piloto_scifi",
+  "CURRENT_SNAK_OUTFIT": "casual_streamer",
+  "LORE_EDITORS": ["mrsnakevt"]
 }

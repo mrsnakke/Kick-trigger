@@ -32,9 +32,13 @@ empiezan con `!`. Esta es la lista consolidada.
 | `!pj <personaje>` | Carta del personaje en overlay | User |
 | `!lista` | Personajes disponibles del banner | User |
 | `!top` | Top 3 coleccionistas | User |
-| `!trade <tu_pj> por <su_pj> @usuario` | Crear intercambio 5★ | User |
-| `!aceptar_trade` / `!accept_trade <ID>` | Aceptar trade | User |
-| `!rechazar_trade` / `!reject_trade <ID>` | Rechazar/cancelar trade | User |
+| `!trade` | Instrucciones de intercambio y regalo | User |
+| `!trade @usuario <tu_pj> por <su_pj>` | Proponer intercambio 5★ | User |
+| `!regalar @usuario <pj>` | Regalar una carta 5★ | User |
+| `!ta [@usuario\|#id]` | Aceptar trade/regalo pendiente | User |
+| `!tr [@usuario\|#id]` | Rechazar/cancelar trade | User |
+| `!trades` | Ver trades pendientes | User |
+| `!gachahelp` | Ayuda rápida de comandos | User |
 | `!keys @usuario <n>` | Dar llaves | Mod |
 | `!givechar @usuario <pj>` | Dar personaje | Mod |
 | `!takechar @usuario <pj>` | Quitar personaje | Mod |

@@ -1,48 +1,85 @@
 # Módulo TTS2 (Trigger de texto a voz)
 
-Este módulo permite reproducir texto a voz en el backend usando **SAPI 5.4** a través de PowerShell, con soporte para las voces neuronales de NaturalVoiceSAPIAdapter.
+Reproduce texto a voz en el backend usando **SAPI 5 de Windows** con **voces
+locales (Narrator)**. No requiere internet ni permisos de administrador para
+el uso diario.
+
+> **Cambio importante (octubre 2026):** las voces online de Edge dejaron de
+> funcionar (Microsoft cerró el WebSocket y luego cambió la autenticación a
+> `Sec-MS-GEC v2`). El proyecto pasó a **voces locales** instaladas desde los
+> MSIX oficiales del wiki del adaptador. Ver [Voces locales](#voces-locales).
 
 ## ¿Cómo funciona?
 - Encola mensajes por origen (`chat`, `bot`, etc.).
-- Para cada mensaje, elige un dispositivo de audio SAPI (`AudioOutput`) según origen (`originOutputs`).
-- Ejecuta un script PowerShell que instancia `SAPI.SpVoice`, selecciona la voz (por **nombre** para mayor robustez) y reproduce el texto.
-- Reutiliza un sistema de cola para no solapar voces.
+- **Voz por defecto: Sabina** (alias `1`) para cualquier usuario que todavía no
+  haya elegido voz con `!voz`/`!<nombre>`.
+- Elige una voz por **nombre exacto** dentro de SAPI (`GetDescription() -eq`).
+- Elige el dispositivo de audio según el origen (`originOutputs`), priorizando
+  CABLE-A / VoiceMeeter.
+- Ejecuta un único script PowerShell por mensaje (una sola llamada, aunque haya
+  cambios de voz o ritmo en la frase).
+- Si una voz falla, **reintenta con una voz local de respaldo** para no perder
+  el mensaje.
 
 ## Archivos
 - `modules/triggers/TTS2/index.js` — lógica del trigger, cola, resolución de voz/salida, parsing.
-- `modules/triggers/TTS2/config.json` — mapeos de voz/salida y ruteo por origen.
-- `modules/triggers/TTS2/tts-data.json` — datos persistentes (usuarios, estado, configuración runtime).
+- `modules/triggers/TTS2/config.json` — alias de voz/salida y ruteo por origen.
+- `modules/triggers/TTS2/tts-data.json` — datos persistentes (usuarios, configuración runtime).
+- `TTS/` — voces locales descomprimidas (`Dalia`, `Jorge`, `Alvaro`, `Elvira`) y `_service/`.
+- `TTS/_service/` — scripts de instalación/auto-reparación de voces.
 - `docs/modulos/tts.md` — esta documentación.
-- `docs/referencias/tts-standalone.md` — referencia del servidor TTS independiente.
+
+## Voces locales
+
+Instaladas desde [Narrator natural voice download links](https://github.com/gexgd0419/NaturalVoiceSAPIAdapter/wiki/Narrator-natural-voice-download-links)
+(la "last working version", no la de la Store). Cada `.Msix` se descomprime
+como ZIP en su carpeta dentro de `TTS\`; el adaptador las carga indicando esa
+carpeta como `NarratorVoicePath`.
+
+| Alias | Voz | Descripción exacta en SAPI | Disponible para |
+|---|---|---|---|
+| `1` | Sabina | `Microsoft Sabina Desktop - Spanish (Mexico)` | usuarios |
+| `2` | Helena | `Microsoft Helena Desktop - Spanish (Spain)` | usuarios |
+| `3` | Raul | `Microsoft Raul - Spanish (Mexico)` | usuarios |
+| `11` | Jorge | `Microsoft Jorge (Natural) - Spanish (Mexico)` | usuarios |
+| `12` | Alvaro | `Microsoft Alvaro (Natural) - Spanish (Spain)` | usuarios |
+| `13` | Elvira | `Microsoft Elvira (Natural) - Spanish (Spain)` | usuarios |
+| `24` | Dalia | `Microsoft Dalia (Natural) - Spanish (Mexico)` | **solo el bot (Grim)** |
+
+La voz por defecto (usuarios sin alias guardado) es **Sabina** (`defaultVoiceAlias: "1"`).
+
+- **Comando `!voz`** muestra solo Jorge, Alvaro, Elvira, Sabina, Helena y Raul.
+- **Dalia** es exclusiva de Grim: no aparece en `!voz`, no se puede asignar con
+  `!dalia` y el endpoint `/api/tts/speak-queue` la degrada a Jorge si llega con
+  `origin` distinto de `bot`.
+- **Sin Ximena local**: no existe versión Narrator; el alias antiguo `23` se
+  migró a Jorge.
+- El chat **no puede** cambiar la voz del bot: los marcadores de cambio de voz
+  se eliminan del texto que viene del chat.
+
+## Cambio de voz dentro de una frase (Grim femenino / masculino)
+
+El bot puede insertar marcadores `|v<alias>|` en el texto; el mismo proceso
+PowerShell cambia `$v.Voice` y sigue hablando, sin reiniciar el proceso:
+
+```
+eventBus.emit('tts2:speak', { text: 'Soy Grim.|v11|Y ahora soy Jorge.', voice: '24', origin: 'bot' })
+```
 
 ## Configuración (`config.json`)
 ```json
 {
-  "voiceAliases": {
-    "1": 0,
-    "3": 1,
-    "21": 20,
-    "22": 21,
-    "23": 22,
-    "24": 23,
-    "25": 24
-  },
-  "outputAliases": {
-    "live": 0,
-    "bot": 1
-  },
-  "originOutputs": {
-    "chat": "5",
-    "bot": "5"
-  }
+  "voiceAliases": { "1": 0, "2": 1, "3": 2, "11": 7, "12": 4, "13": 6, "24": 5 },
+  "outputAliases": { "live": 0, "bot": 0 },
+  "originOutputs": { "chat": "5", "bot": "5" }
 }
 ```
 
 | Campo | Tipo | Descripción |
 |---|---|---|
-| `voiceAliases` | `{string → number}` | Alias → índice SAPI (mapeo informativo; el backend resuelve por **nombre de voz** ahora). |
-| `outputAliases` | `{string → number}` | Alias → índice de `GetAudioOutputs()` (dispositivos físicos/Voicemeeter). |
-| `originOutputs` | `{string → string\|number}` | Origen → alias o índice de salida. Si es `"5"`, se traduce vía `outputAliases`? Se resuelve con `resolve()` sobre `outputAliases`. |
+| `voiceAliases` | `{string → number}` | Alias → índice SAPI. Hoy es informativo: la voz se resuelve por **nombre exacto**; el índice solo es respaldo. |
+| `outputAliases` | `{string → number}` | Alias → índice de `GetAudioOutputs()`. |
+| `originOutputs` | `{string → string\|number}` | Origen → salida. Se resuelve con `resolve()` sobre `outputAliases`. |
 
 ## Datos persistentes (`tts-data.json`)
 ```json
@@ -53,51 +90,60 @@ Este módulo permite reproducir texto a voz en el backend usando **SAPI 5.4** a 
     "KICKBONKS_URL": "http://192.168.1.127:3030",
     "FORCE_SABINA": false
   },
-  "bannedWords": [...],
-  "userAliases": { "usuario": { "username": "...", "voice": "25", "updatedAt": "..." } }
+  "bannedWords": ["..."],
+  "userAliases": { "usuario": { "username": "...", "voice": "11", "updatedAt": "..." } }
 }
 ```
 
-| Campo | Tipo | Descripción |
-|---|---|---|
-| `FORCE_SABINA` | `boolean` | Si es `true`, **fuerza que todo el TTS** use la voz Sabina (alias `1`). Tras la reparación de las 7 voces, debe estar en `false`. |
-| `userAliases` | `{user → {voice: "21"..}}` | Usuario → alias de voz preferido. |
-
-## Voces disponibles (NaturalVoiceSAPIAdapter)
-| Alias | Voz | Índice SAPI (actual) |
-|---|---|---|
-| `"1"` | Sabina (México) | 0 |
-| `"3"` | Raul (México) | 1 |
-| `"21"` | Alvaro (España) | 20 |
-| `"22"` | Elvira (España) | 21 |
-| `"23"` | Ximena (Colombia) | 22 |
-| `"24"` | Dalia (México) | 23 |
-| `"25"` | Jorge (México) | 24 |
-
-**Nota:** Desde la corrección de 2026-10-14, la selección se hace por **nombre** en el propio script PowerShell (`GetDescription() -like "*Nombre*"`), por lo que el índice exacto es menos crítico. Si el orden de voces cambia tras actualizaciones futuras, el backend aún encontrará la voz correcta.
+- `FORCE_SABINA`: si es `true`, **todo** el TTS usa Sabina.
+- `userAliases`: los alias que apunten a voces retiradas (21, 22, 23, 25) se
+  migran automáticamente al arrancar a la voz local equivalente.
 
 ## API (resumen)
 | Método | Ruta | Params/Body | Notas |
 |---|---|---|---|
-| `GET` | `/api/tts/config` | — | Devuelve `voiceAliases`, `outputAliases`, `originOutputs`. |
+| `GET` | `/api/tts/config` | — | Incluye `voiceAliases`, `VOICE_NAMES`, `chatVoiceAliases`, `defaultVoiceAlias`, `botOnlyAliases`. |
 | `GET` | `/api/tts/status` | — | Estado, cola, speaking. |
-| `POST` | `/api/tts/speak` | `text, voice?, output?, origin?` | Habla **ahora** (no encola). |
-| `POST` | `/api/tts/queue` | `text, voice?, output?, origin?` | Encola mensaje. |
+| `GET` | `/api/tts/health` | — | **Nuevo.** Comprueba las voces configuradas por nombre exacto sin reproducir audio. |
+| `POST` | `/api/tts/speak` (`/speak-now`) | `text, voice?, output?, origin?` | Habla ahora (no encola). |
+| `POST` | `/api/tts/queue` (`/speak-queue`) | `text, voice?, output?, origin?` | Encola. Dalia (`24`) solo si `origin: "bot"`. |
 | `GET` | `/api/tts/queue` | — | Lista cola. |
-| `POST` | `/api/tts/clear` | — | Limpia cola. |
-| `GET` | `/api/tts/voices` | — | Enumera voces SAPI (usado para UI). |
-| `GET` | `/api/tts/users` | — | Lista `userAliases`. |
-| `POST` | `/api/tts/users` | `username, voice` | Asigna voz a usuario. |
-| `DELETE` | `/api/tts/users/:name` | — | Elimina alias. |
-| `POST` | `/api/tts/command/set` | `COMMAND` | Cambia comando `!sp`. |
-| `POST` | `/api/tts/force-sabina` | `value` | Activa/desactiva `FORCE_SABINA`. |
+| `DELETE` | `/api/tts/queue` | — | Limpia cola. |
+| `GET` | `/api/tts/voices` | — | Enumera voces SAPI. |
+| `GET` | `/api/tts/outputs` | — | Enumera salidas de audio SAPI. |
+| `GET` | `/api/tts/users` (`/user-aliases`) | — | Lista `userAliases`. |
+| `POST` | `/api/tts/user-alias/delete` | `username` | Elimina alias. |
+| `POST` | `/api/tts/toggle` | `active` | Activa/desactiva el TTS. |
 
-## Frontend
-`public/index.html` muestra las voces disponibles (labels) y permite editar `voiceAliases` en JSON, además de activar/desactivar `FORCE_SABINA`.
+## Instalación / reparación de voces (`TTS/_service/`)
 
-## Root-cause y fix aplicado (octubre 2026)
-Dos causas simultáneas tras pasar a Windows 11 26H2 + cambio global de Edge TTS:
-1. **Desregistro del adapter** → SAPI solo veía 2 voces. Corregido re-registrando (`regsvr32`) + exponiendo Raul.
-2. **Edge WebSocket cambió de host** → voces online devolvían `Invalid HTTP status` (403). Solucionado **parcheando el DLL** para apuntar a `api.msedgeservices.com/tts/cognitiveservices/websocket/v1` manteniendo `Ocp-Apim-Subscription-Key` y `Sec-MS-GEC-Version=1-142.0.3595.94` (workaround de edge-tts). El **backend resuelve por nombre** (robusto). El **lab** `tools/tts-voice-lab` permite reproducir el fix de forma automatizada.
+| Script | Admin | Qué hace |
+|---|---|---|
+| `ensure-tts-voices.ps1` | No | Verifica la carpeta de identidad del adaptador, apunta `NarratorVoicePath` a `TTS\`, desactiva Edge y comprueba que las 4 voces aparecen. Es lo que corre al iniciar sesión. |
+| `ensure-tts-voices.vbs` | No | Lanza el anterior sin ventana (para el arranque). |
+| `register-autostart.ps1` | No | Registra/quita (`-Remove`) el arranque en `HKCU\...\Run`. |
+| `install-voice-tokens.ps1` | Sí | **Respaldo**: registra los tokens SAPI en HKLM si las voces desapareciesen. `-Remove` los borra. |
 
-Para restablecer el sistema tras cualquier ruptura futura, ejecutar: `tools/tts-voice-lab/repair/00-Setup-All.ps1`. Luego validar con `tools/tts-voice-lab/tests/02-Test-Voices.ps1 -Play`.
+### Por qué no hace falta admin
+El adaptador lee las voces locales de `HKCU\Software\NaturalVoiceSAPIAdapter\Enumerator`
+(`NarratorVoicePath`) y de la carpeta de identidad
+`%LOCALAPPDATA%\Microsoft\Speech_OneCore`. Ambos se pueden crear y modificar
+con el usuario normal.
+
+### Trampas conocidas
+- **El antivirus bloquea HKLM**: con "Protección contra alteraciones" activa,
+  crear claves bajo `HKLM\SOFTWARE\Microsoft\Speech\Voices\Tokens` con
+  `Set-ItemProperty`/`New-Item` devuelve *Acceso denegado* incluso como admin.
+  La solución es escribir un `.reg` y usar `reg.exe import`.
+- **Tokens duplican voces**: si además de `NarratorVoicePath` hay tokens en
+  HKLM, cada voz aparece dos veces. El modo normal es solo el adaptador; los
+  tokens son respaldo y se quitan con `install-voice-tokens.ps1 -Remove`.
+- **`tts-data.json` con BOM**: si un editor/PowerShell lo guarda con BOM, el
+  backend fallaba al leerlo. Ya está corregido (se ignora el BOM).
+
+## Voces online (histórico, deshabilitadas)
+En octubre de 2026 las voces Edge dejaron de responder (`Invalid HTTP status`)
+porque Microsoft exige `Sec-MS-GEC v2`; los commits posteriores del adaptador
+tampoco lo resolvieron de forma estable. Se desactivaron con
+`NoEdgeVoices = 1`. Si el mantenedor publica una versión que las restaure,
+basta poner `NoEdgeVoices = 0` y añadir de nuevo sus alias.

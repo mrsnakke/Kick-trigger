@@ -39,6 +39,8 @@ kick-backend/
 │   ├── tunnel.js                #   Gestión del túnel Cloudflare
 │   ├── sse.js                   #   Push SSE al dashboard web
 │   ├── events.js                #   Suscripción/dessuscripción a eventos de Kick
+│   ├── platforms/               #   Interruptor persistente de los puentes YouTube/Twitch
+│   │                            #     (guarda modules/platforms/platforms-data.json)
 │   │
 │   └── triggers/                # ★ TRIGGERS: módulos de reacción (plugins). No tocan el core.
 │       ├── TTS2/                #   Texto → voz con SAPI (PowerShell)
@@ -190,6 +192,10 @@ La única marca de procedencia es `_source` en el sobre:
 Un trigger que necesite saber de dónde vino mira `data._source`. Ejemplo: el módulo de
 peleas deriva de ahí el namespace de la ficha (`kick_` vs `yt_`).
 
+YouTube y Twitch se pueden **apagar desde el dashboard** (pestaña ⚙ Plataformas): si están
+deshabilitados, sus bridges no abren el WebSocket ni reintentan la conexión, así que tampoco
+emiten logs de fondo. Ver [modulos/plataformas.md](modulos/plataformas.md).
+
 ## Persistencia (dónde guarda cada cosa — JSON + SQLite)
 
 | Archivo | Contenido | Lo escribe |
@@ -197,6 +203,7 @@ peleas deriva de ahí el namespace de la ficha (`kick_` vs `yt_`).
 | `tokens.json` | Token OAuth de la cuenta principal | `modules/auth.js` |
 | `bot_tokens.json` | Token OAuth de la cuenta bot | `modules/auth.js` |
 | `cloudflared.yml` | Config del túnel (se regenera sola) | `modules/tunnel.js` |
+| `modules/platforms/platforms-data.json` | YouTube/Twitch habilitados (`true`/`false`) | `modules/platforms/` |
 | `TTS2/tts-data.json` | userAliases y bannedWords del TTS | `modules/triggers/TTS2/` |
 | `TTS2/config.json` | Config de voces/salidas del TTS | `modules/triggers/TTS2/` |
 | `vtuber-ai/vtuber-data.json` | API key y config de VTuber AI | `modules/triggers/vtuber-ai/` |

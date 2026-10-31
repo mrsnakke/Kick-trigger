@@ -10,6 +10,7 @@ const singlePullRedeemer = $('single-pull-redeemer');
 const singlePullCard = $('single-pull-card');
 const singleCharacterName = $('single-character-name');
 const multiPullDisplay = $('multi-pull-display');
+const multiPullRedeemer = $('multi-pull-redeemer');
 const multiPullGrid = $('multi-pull-grid');
 const multiRarityRevealDisplay = $('multi-rarity-reveal-display');
 const testMessageDisplay = $('test-message-display');
@@ -107,6 +108,7 @@ function hideAllDisplays() {
     if (singlePullCard) singlePullCard.innerHTML = '';
     if (multiPullGrid) multiPullGrid.innerHTML = '';
     if (singlePullRedeemer) singlePullRedeemer.textContent = '';
+    if (multiPullRedeemer) multiPullRedeemer.textContent = '';
     if (singleCharacterName) singleCharacterName.textContent = '';
 }
 
@@ -150,10 +152,9 @@ async function displaySinglePull(redeemer, character) {
 
 /* ===================== Tirada múltiple (x10) ===================== */
 async function displayMultiPull(redeemer, characters) {
-    const redeemerEl = document.createElement('div');
-    redeemerEl.className = 'redeemer-name';
-    redeemerEl.textContent = `Tirada de: ${redeemer}`;
-    multiPullDisplay.insertBefore(redeemerEl, multiPullGrid);
+    // Un único nodo reutilizable: cada multi-tirada muestra solo el nombre
+    // del usuario de las 10 cartas actuales, sin acumular nombres anteriores.
+    multiPullRedeemer.textContent = `Tirada de: ${redeemer}`;
 
     multiPullGrid.innerHTML = '';
 
@@ -168,11 +169,11 @@ async function displayMultiPull(redeemer, characters) {
     }
 
     multiPullDisplay.classList.remove('hidden');
-    anime.set(redeemerEl, { opacity: 0, translateY: 16 });
+    anime.set(multiPullRedeemer, { opacity: 0, translateY: 16 });
     anime.set(cards, { opacity: 0, scale: 0.7, translateY: 24 });
 
     await anime({
-        targets: redeemerEl,
+        targets: multiPullRedeemer,
         opacity: [0, 1],
         translateY: [16, 0],
         duration: reduceMotion ? 200 : 700,

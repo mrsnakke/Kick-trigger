@@ -192,6 +192,18 @@ const NORMALIZE = {
     },
   }),
 
+  StreamOffline: (d) => ({
+    event: 'livestream.status.updated',
+    id: `offline:${d.channelId || d.broadcaster?.id}:${d.createdAt || Date.now()}`,
+    payload: {
+      broadcaster: bc(d.broadcaster),
+      is_live: false,
+      title: d.status || d.channel || '',
+      started_at: null,
+      ended_at: d.createdAt || new Date().toISOString(),
+    },
+  }),
+
   StreamUpdate: (d) => ({
     event: 'livestream.metadata.updated',
     id: `streamupdate:${d.channelId || d.broadcaster?.id}:${d.createdAt}`,

@@ -14,7 +14,9 @@ de los **módulos** son routers montados bajo su sub-path.
 | `/api/events` | GET | SSE — stream de eventos al dashboard |
 | `/api/chat/send` | POST | Enviar mensaje como usuario principal |
 | `/api/chat/send-bot` | POST | Enviar mensaje como bot |
-| `/api/status` | GET | Estado actual del servidor |
+| `/api/status` | GET | Estado actual del servidor (incluye `platforms`) |
+| `/api/platforms` | GET | Estado de YouTube/Twitch (`enabled`, `running`, `connected`) |
+| `/api/platforms/toggle` | POST | Encender/apagar YouTube o Twitch (persistente) |
 | `/api/events/subscriptions` | GET | Listar suscripciones activas |
 | `/api/events/subscribe` | POST | Suscribir a todos los eventos |
 | `/api/tunnel/start` | POST | Iniciar túnel Cloudflare |
@@ -79,8 +81,8 @@ de los **módulos** son routers montados bajo su sub-path.
 | `/api/commands` | GET | Comandos (usa el dashboard) |
 | `/api/view-character?userId&userName&characterName` | GET | Carta de personaje (overlay) |
 | `/api/trades/:userName` | GET | Trades de un usuario |
-| `/api/trade/:id/accept` | POST | Aceptar trade |
-| `/api/trade/:id/cancel` | POST | Cancelar trade |
+| `/api/trade/:id/accept` | POST | Aceptar trade (`:id` = UUID o id corto) |
+| `/api/trade/:id/cancel` | POST | Cancelar trade (`:id` = UUID o id corto) |
 | `/api/show-character?characterName` | GET | Mostrar personaje |
 | `/admin/characters` | GET | Personajes |
 | `/admin/character-details/:name` | GET | Detalle |

@@ -50,6 +50,18 @@ Los mismos pasos que en [youtube.md](youtube.md#en-streamerbot), con dos cambios
 
 El resto (WebSocket Server, address/puerto/password) es idéntico y **compartido** con YouTube.
 
+## Habilitar / apagar desde el dashboard
+
+Igual que YouTube: en el dashboard, pestaña **⚙ Plataformas**, el switch de Twitch (o el
+badge `TWITCH` de la barra superior) lo prende y apaga en caliente.
+
+- Apagado **no llama a `init()`**: no abre el WebSocket, no se suscribe, no reintenta cada 5s
+  y no escribe logs de reconexión.
+- La elección se guarda en `modules/platforms/platforms-data.json`.
+- Al encenderlo de nuevo se conecta solo, sin reiniciar.
+
+Ver [plataformas.md](plataformas.md) para el detalle del interruptor y sus endpoints.
+
 ## Suscripción: a *todos* los eventos
 
 Streamer.bot no manda nada hasta que el cliente manda un `Subscribe`. A diferencia de

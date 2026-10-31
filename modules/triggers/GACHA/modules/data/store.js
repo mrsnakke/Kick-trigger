@@ -356,6 +356,7 @@ async function saveBanner(type) {
 module.exports = {
   state,
   init,
+  normalizeRarity,
   saveInventories,
   saveTrades,
   saveTradeHistory,

@@ -150,6 +150,8 @@ label.tts-check { display: flex; }
     <span id="badge-bot" class="badge badge-off">○ BOT</span>
     <span id="badge-strinova" class="badge badge-off">○ STRINOVA</span>
     <span id="badge-voice" class="badge badge-off">○ VOZ</span>
+    <span id="badge-youtube" class="badge badge-gray" style="cursor:pointer" onclick="switchMainTab('plataformas')" title="YouTube — Streamer.bot">○ YT</span>
+    <span id="badge-twitch" class="badge badge-gray" style="cursor:pointer" onclick="switchMainTab('plataformas')" title="Twitch — Streamer.bot">○ TWITCH</span>
   </div>
   <span id="channel-name" class="channel-name"></span>
   <button id="btn-auth" class="btn btn-primary" onclick="authorize()">🔑 Autorizar Streamer en Kick</button>
@@ -167,6 +169,7 @@ label.tts-check { display: flex; }
     <button class="tab-btn" data-tab="strinova">Strinova</button>
     <button class="tab-btn" data-tab="peleas">🥊 Peleas</button>
     <button class="tab-btn" data-tab="voice">🎤 Voz</button>
+    <button class="tab-btn" data-tab="plataformas">⚙ Plataformas</button>
   </div>
 </header>
 
@@ -423,7 +426,7 @@ label.tts-check { display: flex; }
       <div id="subtab-admin-trades" class="subtab-panel">
         <div style="display:flex;gap:8px;margin-bottom:8px;align-items:center">
           <select id="admin-trade-filter" style="padding:5px 8px;background:#0d1117;border:1px solid #30363d;border-radius:4px;color:#c9d1d9;font-size:12px">
-            <option value="all">Todos</option><option value="pending">Pendientes</option><option value="accepted">Aceptados</option><option value="cancelled">Cancelados</option>
+            <option value="all">Todos</option><option value="pending">Pendientes</option><option value="accepted">Aceptados</option><option value="cancelled">Cancelados</option><option value="expired">Expirados</option>
           </select>
           <button class="btn btn-sm" onclick="adminLoadTrades()">↻</button>
         </div>
@@ -1170,6 +1173,68 @@ label.tts-check { display: flex; }
   </div>
 </div>
 
+<div id="tab-plataformas" class="tab-content hidden">
+  <style>
+    .plat-panel { padding:16px; display:flex; flex-direction:column; gap:12px; flex:1; overflow-y:auto; max-width:760px; margin:0 auto; width:100%; }
+    .plat-card { background:#161b22; border:1px solid #30363d; border-radius:8px; padding:16px; display:flex; gap:14px; align-items:center; transition:opacity .15s; }
+    .plat-card.off { opacity:.7; }
+    .plat-icon { font-size:28px; width:40px; text-align:center; }
+    .plat-info { flex:1; min-width:0; }
+    .plat-name { font-size:14px; font-weight:600; color:#c9d1d9; }
+    .plat-desc { font-size:12px; color:#8b949e; margin-top:3px; line-height:1.5; }
+    .plat-state { font-size:11px; margin-top:6px; font-weight:500; }
+    .switch { position:relative; display:inline-block; width:46px; height:26px; flex-shrink:0; }
+    .switch input { opacity:0; width:0; height:0; }
+    .switch .slider { position:absolute; cursor:pointer; inset:0; background:#30363d; transition:.2s; border-radius:26px; }
+    .switch .slider:before { position:absolute; content:""; height:20px; width:20px; left:3px; bottom:3px; background:#c9d1d9; transition:.2s; border-radius:50%; }
+    .switch input:checked + .slider { background:#238636; }
+    .switch input:checked + .slider:before { transform:translateX(20px); background:#fff; }
+    .switch input:disabled + .slider { opacity:.5; cursor:wait; }
+    .plat-note { background:#161b22; border:1px solid #30363d; border-radius:8px; padding:12px 14px; font-size:12px; color:#8b949e; line-height:1.6; }
+    .plat-note code { background:#0d1117; padding:1px 5px; border-radius:3px; }
+  </style>
+  <div class="plat-panel">
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <span class="badge badge-gray" id="badge-platforms">○ Cargando...</span>
+      <button class="btn btn-sm" onclick="platformsLoad()">🔄 Refrescar</button>
+    </div>
+
+    <div class="plat-card" id="plat-card-youtube">
+      <div class="plat-icon">▶️</div>
+      <div class="plat-info">
+        <div class="plat-name">YouTube <span style="font-size:11px;color:#8b949e;font-weight:400">— vía Streamer.bot</span></div>
+        <div class="plat-desc">Entra al mismo Event Bus que Kick. Si la apagás, el backend no abre el WebSocket ni reintenta la conexión.</div>
+        <div class="plat-state" id="plat-state-youtube" style="color:#8b949e">○ Sin datos</div>
+      </div>
+      <label class="switch" title="Habilitar / deshabilitar YouTube">
+        <input type="checkbox" id="plat-toggle-youtube" onchange="platformsToggle('youtube', this.checked)">
+        <span class="slider"></span>
+      </label>
+    </div>
+
+    <div class="plat-card" id="plat-card-twitch">
+      <div class="plat-icon">💜</div>
+      <div class="plat-info">
+        <div class="plat-name">Twitch <span style="font-size:11px;color:#8b949e;font-weight:400">— vía Streamer.bot</span></div>
+        <div class="plat-desc">Mismo puente que YouTube. Apagada no consume conexión, no procesa eventos y no escribe logs de reconexión.</div>
+        <div class="plat-state" id="plat-state-twitch" style="color:#8b949e">○ Sin datos</div>
+      </div>
+      <label class="switch" title="Habilitar / deshabilitar Twitch">
+        <input type="checkbox" id="plat-toggle-twitch" onchange="platformsToggle('twitch', this.checked)">
+        <span class="slider"></span>
+      </label>
+    </div>
+
+    <div class="plat-note">
+      <strong>¿Qué cambia al apagarlas?</strong><br>
+      Se cierra la conexión con Streamer.bot y se detienen los reintentos y los logs de fondo.
+      Se puede volver a encender sin reiniciar el backend. Kick sigue funcionando siempre:
+      es la plataforma base y entra por el webhook del core.<br><br>
+      La elección se guarda en <code>modules/platforms/platforms-data.json</code>.
+    </div>
+  </div>
+</div>
+
 <div id="tab-vtuber" class="tab-content hidden">
   <div style="padding:16px;display:flex;flex-direction:column;gap:12px;flex:1">
 
@@ -1213,16 +1278,40 @@ label.tts-check { display: flex; }
           </div>
           <div>
             <label style="display:block;color:#8b949e;font-size:11px;font-weight:500;margin-bottom:4px">Max Tokens por respuesta</label>
-            <input type="number" id="vtuber-max-tokens" step="1" min="1" placeholder="500" style="width:100%;padding:8px 10px;background:#0d1117;border:1px solid #30363d;border-radius:6px;color:#c9d1d9;font-size:13px">
+            <input type="number" id="vtuber-max-tokens" step="1" min="60" placeholder="240" style="width:100%;padding:8px 10px;background:#0d1117;border:1px solid #30363d;border-radius:6px;color:#c9d1d9;font-size:13px">
             <div style="color:#484f58;font-size:10px;margin-top:2px">Variable: <code>VTUBER_MAX_TOKENS</code></div>
           </div>
           <div>
+            <label style="display:block;color:#8b949e;font-size:11px;font-weight:500;margin-bottom:4px">Máximo de caracteres por respuesta</label>
+            <input type="number" id="vtuber-max-reply-chars" step="10" min="80" max="1200" placeholder="320" style="width:100%;padding:8px 10px;background:#0d1117;border:1px solid #30363d;border-radius:6px;color:#c9d1d9;font-size:13px">
+            <div style="color:#484f58;font-size:10px;margin-top:2px">Recorte duro para charla casual. Las explicaciones largas usan más margen.</div>
+          </div>
+          <div>
             <label style="display:block;color:#8b949e;font-size:11px;font-weight:500;margin-bottom:4px">Historial (turnos)</label>
-            <input type="number" id="vtuber-max-history" step="1" min="0" placeholder="5" style="width:100%;padding:8px 10px;background:#0d1117;border:1px solid #30363d;border-radius:6px;color:#c9d1d9;font-size:13px">
+            <input type="number" id="vtuber-max-history" step="1" min="0" placeholder="6" style="width:100%;padding:8px 10px;background:#0d1117;border:1px solid #30363d;border-radius:6px;color:#c9d1d9;font-size:13px">
             <div style="color:#484f58;font-size:10px;margin-top:2px">Variable: <code>VTUBER_MAX_HISTORY</code></div>
+          </div>
+          <div>
+            <label style="display:block;color:#8b949e;font-size:11px;font-weight:500;margin-bottom:4px">Espera para iniciar conversación (minutos)</label>
+            <input type="number" id="vtuber-proactive-idle-minutes" step="1" min="5" max="1440" placeholder="5" style="width:100%;padding:8px 10px;background:#0d1117;border:1px solid #30363d;border-radius:6px;color:#c9d1d9;font-size:13px">
+            <div style="color:#484f58;font-size:10px;margin-top:2px">Entre 5 minutos y 24 horas. Se cuenta desde el último mensaje orgánico del chat.</div>
+          </div>
+          <div>
+            <label style="display:block;color:#8b949e;font-size:11px;font-weight:500;margin-bottom:4px">Look actual de Grim</label>
+            <select id="vtuber-outfit" style="width:100%;padding:8px 10px;background:#0d1117;border:1px solid #30363d;border-radius:6px;color:#c9d1d9;font-size:13px"></select>
+            <div style="color:#484f58;font-size:10px;margin-top:2px">Se usa en el prompt y en el topic de apariencia.</div>
+          </div>
+          <div>
+            <label style="display:block;color:#8b949e;font-size:11px;font-weight:500;margin-bottom:4px">Look actual de Snak</label>
+            <select id="vtuber-snak-outfit" style="width:100%;padding:8px 10px;background:#0d1117;border:1px solid #30363d;border-radius:6px;color:#c9d1d9;font-size:13px"></select>
+            <div style="color:#484f58;font-size:10px;margin-top:2px">Solo se menciona si preguntan por él.</div>
           </div>
         </div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px">
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;color:#c9d1d9;font-size:13px;user-select:none">
+            <input type="checkbox" id="vtuber-proactive-enabled" style="width:16px;height:16px;accent-color:#58a6ff">
+            💬 Iniciar conversación automáticamente durante streams activos
+          </label>
           <label style="display:flex;align-items:center;gap:6px;cursor:pointer;color:#c9d1d9;font-size:13px;user-select:none">
             <input type="checkbox" id="vtuber-memory-enabled" style="width:16px;height:16px;accent-color:#58a6ff">
             🧠 Memoria por usuario (SQLite)
@@ -1239,6 +1328,10 @@ label.tts-check { display: flex; }
             <input type="checkbox" id="vtuber-filter-enabled" style="width:16px;height:16px;accent-color:#58a6ff">
             🚫 Filtrar frases robóticas
           </label>
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;color:#c9d1d9;font-size:13px;user-select:none">
+            <input type="checkbox" id="vtuber-actions-enabled" style="width:16px;height:16px;accent-color:#58a6ff">
+            🎵 Acciones de música (con permiso y confirmación)
+          </label>
         </div>
         <div id="vtuber-stats" style="display:flex;flex-wrap:wrap;gap:12px;font-size:11px;color:#8b949e;margin-bottom:12px"></div>
         <div style="display:flex;gap:6px">
@@ -1251,7 +1344,7 @@ label.tts-check { display: flex; }
     <details class="collapsible">
       <summary>📝 System Prompt Base <span style="color:#8b949e;font-weight:400;font-size:11px">(personalidad, reglas TTS, {name})</span></summary>
       <div class="body">
-        <div style="color:#484f58;font-size:11px;margin-bottom:6px">⚠️ Contiene <code>{name}</code> y <code>{username}</code> (se reemplazan automáticamente). Si lo dejas como está, se usa <code>prompts/vtuber-system.es.md</code>; si guardas, este texto reemplaza al archivo.</div>
+        <div style="color:#484f58;font-size:11px;margin-bottom:6px">⚠️ Este campo muestra el prompt activo e incluye <code>{name}</code> y <code>{username}</code> (se reemplazan automáticamente). Si no hay una personalización guardada, el prompt se carga desde <code>prompts/vtuber-system.es.md</code>. Al pulsar «Guardar base», el texto actual se guarda como personalización en la configuración y deja de seguir los cambios del archivo. «Restaurar default» elimina esa personalización y vuelve a usar el archivo.</div>
         <textarea id="vtuber-system-prompt-base" style="width:100%;height:180px;padding:8px 10px;background:#0d1117;border:1px solid #30363d;border-radius:6px;color:#c9d1d9;font-size:12px;font-family:monospace;resize:vertical;line-height:1.5;overflow-y:auto"></textarea>
         <div style="display:flex;gap:6px;margin-top:6px">
           <button type="button" class="btn btn-sm" onclick="vtuberSaveBasePrompt()" style="color:#58a6ff">💾 Guardar base</button>
@@ -1271,11 +1364,25 @@ label.tts-check { display: flex; }
     <details class="collapsible" open>
       <summary>✏️ Instrucciones extra <span style="color:#8b949e;font-weight:400;font-size:11px">(SYSTEM_PROMPT_CUSTOM)</span></summary>
       <div class="body">
-        <div style="color:#484f58;font-size:11px;margin-bottom:6px">Esto se añade al final del base prompt. Puedes poner instrucciones adicionales sin miedo a romper las reglas del personaje.</div>
+        <div style="color:#484f58;font-size:11px;margin-bottom:6px">Estas instrucciones se agregan después del prompt base y antes del contexto dinámico y las reglas de VTube Studio. Usa este campo para indicaciones complementarias; evita repetir o contradecir la personalidad y las reglas del prompt base.</div>
         <textarea id="vtuber-system-prompt-custom" style="width:100%;height:240px;padding:8px 10px;background:#0d1117;border:1px solid #30363d;border-radius:6px;color:#c9d1d9;font-size:12px;font-family:monospace;resize:vertical;line-height:1.5;overflow-y:auto"></textarea>
         <div style="margin-top:6px">
           <button type="button" class="btn btn-sm" onclick="vtuberSaveCustomPrompt()" style="color:#58a6ff">💾 Guardar custom</button>
         </div>
+      </div>
+    </details>
+
+    <details class="collapsible">
+      <summary>📖 Lore book <span style="color:#8b949e;font-weight:400;font-size:11px">— chistes internos, apodos y callbacks</span></summary>
+      <div class="body">
+        <div style="color:#484f58;font-size:11px;margin-bottom:8px">Esto es solo para lore dinámico del stream. La apariencia y los outfits viven en <code>characters.json</code>. Los viewers pueden proponer lore; el streamer o un mod lo aprueba.</div>
+        <div style="display:grid;grid-template-columns:1fr 2fr 1fr;gap:8px;margin-bottom:8px">
+          <input id="vtuber-lore-key" placeholder="clave (ej: vaca cósmica)" style="padding:8px 10px;background:#0d1117;border:1px solid #30363d;border-radius:6px;color:#c9d1d9;font-size:12px">
+          <input id="vtuber-lore-value" placeholder="qué significa y cuándo usarlo" style="padding:8px 10px;background:#0d1117;border:1px solid #30363d;border-radius:6px;color:#c9d1d9;font-size:12px">
+          <input id="vtuber-lore-category" placeholder="categoría" style="padding:8px 10px;background:#0d1117;border:1px solid #30363d;border-radius:6px;color:#c9d1d9;font-size:12px">
+        </div>
+        <button type="button" class="btn btn-sm" onclick="vtuberSaveLore()" style="color:#58a6ff">💾 Guardar lore</button>
+        <div id="vtuber-lore-list" style="margin-top:10px;display:flex;flex-direction:column;gap:6px;max-height:220px;overflow-y:auto;font-size:12px;color:#c9d1d9"></div>
       </div>
     </details>
 
@@ -1341,6 +1448,9 @@ let gachaCmds = [];
 // -- SSE --
 let statusPollInterval = null;
 
+// -- Plataformas (YouTube / Twitch) --
+let platformState = null;
+
 function connectSSE() {
   if (evtSource) evtSource.close();
   evtSource = new EventSource('/api/events');
@@ -1362,6 +1472,7 @@ if (statusPollInterval) clearInterval(statusPollInterval);
 statusPollInterval = setInterval(fetchStatus, 30000);
 
 function handleEvent(d) {
+  if (d.type === 'youtube:status' || d.type === 'twitch:status') { handlePlatformStatus(d); return }
   if (d._source === 'tts') { handleTtsEvent(d); return }
   if (d._source === 'gacha') { handleGachaEvent(d); return }
   if (d._source === 'vtuber') { handleVtuberEvent(d); return }
@@ -1436,6 +1547,7 @@ function switchMainTab(tab) {
   if (tab === 'event-actions') eventActionsLoadConfig();
   if (tab === 'peleas') peleasLoad();
   if (tab === 'voice') voiceCheckStatus();
+  if (tab === 'plataformas') platformsLoad();
 }
 
 document.getElementById('tab-bar').addEventListener('click', e => {
@@ -1951,14 +2063,19 @@ async function adminLoadTrades() {
     const tbody = document.getElementById('admin-trades-tbody');
     const filtered = filter === 'all' ? trades : trades.filter(t => t.status === filter);
     if (!filtered.length) { tbody.innerHTML = '<tr><td colspan="6" style="padding:12px;text-align:center;color:#484f58">Sin trades.</td></tr>'; return }
-    tbody.innerHTML = filtered.map(t => `<tr style="border-bottom:1px solid #21262d;font-size:12px">
-      <td style="padding:4px 8px">${t.id.slice(0, 8)}</td>
+    tbody.innerHTML = filtered.map(t => {
+      const cards = t.receivingCharacter
+        ? `${escapeHtml(t.characterName)} ↔ ${escapeHtml(t.receivingCharacter)}`
+        : `${escapeHtml(t.characterName)} <span style="color:#8b949e">(regalo)</span>`
+      return `<tr style="border-bottom:1px solid #21262d;font-size:12px">
+      <td style="padding:4px 8px">${t.shortId || t.id.slice(0, 8)}</td>
       <td style="padding:4px 8px">${escapeHtml(t.offeringName || '?')}</td>
-      <td style="padding:4px 8px">${escapeHtml(t.characterName)}</td>
+      <td style="padding:4px 8px">${cards}</td>
       <td style="padding:4px 8px">${escapeHtml(t.receivingName || '?')}</td>
       <td style="padding:4px 8px">${t.status}</td>
       <td style="padding:4px 8px">${t.status === 'pending' ? `<button class="btn btn-sm" onclick="adminCancelTrade('${t.id}')" style="font-size:10px;color:#f85149">Cancelar</button>` : ''}</td>
-    </tr>`).join('');
+    </tr>`
+    }).join('');
   } catch (e) { console.error(e); }
 }
 async function adminCancelTrade(id) {
@@ -1970,7 +2087,7 @@ async function adminCancelTrade(id) {
 }
 
 // -- TTS --
-const TTS_VOICE_NAMES = { "1": "Sabina", "3": "Raul", "21": "Alvaro", "22": "Elvira", "23": "Ximena", "24": "Dalia", "25": "Jorge" };
+const TTS_VOICE_NAMES = { "1": "Sabina", "3": "Raul", "2": "Helena", "11": "Jorge", "12": "Alvaro", "13": "Elvira", "24": "Dalia" };
 
 function handleTtsEvent(d) {
   if (d.type === 'tts:log') { ttsLog(d.message, d.logType, d.user); return }
@@ -2043,7 +2160,12 @@ function ttsLoadConfig() {
 
 function ttsLoadConfigToUI(config, bannedWords) {
   document.getElementById('tts-cmd').value = config.COMMAND || '!sp';
-  document.getElementById('tts-voice').value = '1';
+  const voiceSel = document.getElementById('tts-voice');
+  const names = config.VOICE_NAMES || TTS_VOICE_NAMES;
+  voiceSel.innerHTML = Object.entries(names).map(([k, n]) =>
+    `<option value="${k}">${n}${k === '24' ? ' (solo bot)' : ''}</option>`
+  ).join('');
+  voiceSel.value = config.defaultVoiceAlias || '11';
   document.getElementById('tts-voice-aliases').value = JSON.stringify(config.VOICE_NAMES || TTS_VOICE_NAMES, null, 2);
   document.getElementById('tts-max-len').value = config.MAX_TEXT_LENGTH || 0;
   document.getElementById('tts-force-sabina').checked = !!config.FORCE_SABINA;
@@ -2210,6 +2332,7 @@ function updateStatus(d) {
       document.getElementById('btn-bot-auth').style.display = '';
     }
   }
+  if (d.platforms) { platformState = d.platforms; platformsRender(); }
 }
 
 function setBadge(id, cls, text) {
@@ -2829,7 +2952,11 @@ function vtuberLoadConfig() {
     document.getElementById('vtuber-command').value = d.COMMAND || '!grim';
     document.getElementById('vtuber-temperature').value = d.TEMPERATURE;
     document.getElementById('vtuber-max-tokens').value = d.MAX_TOKENS;
+    document.getElementById('vtuber-max-reply-chars').value = d.MAX_REPLY_CHARS || 320;
     document.getElementById('vtuber-max-history').value = d.MAX_HISTORY_TURNS;
+    document.getElementById('vtuber-proactive-idle-minutes').value = d.PROACTIVE_CHAT_IDLE_MINUTES || 5;
+    vtuberFillOutfits(d);
+    document.getElementById('vtuber-proactive-enabled').checked = d.PROACTIVE_CHAT_ENABLED !== false;
     document.getElementById('vtuber-system-prompt-base').value = d.SYSTEM_PROMPT_BASE;
     document.getElementById('vtuber-system-prompt-custom').value = d.SYSTEM_PROMPT_CUSTOM || '';
     document.getElementById('vtuber-vts-prompt').textContent = d.VTS_PROMPT || '';
@@ -2837,6 +2964,7 @@ function vtuberLoadConfig() {
     document.getElementById('vtuber-mood-enabled').checked = d.MOOD_ENABLED !== false;
     document.getElementById('vtuber-topics-enabled').checked = d.TOPICS_ENABLED !== false;
     document.getElementById('vtuber-filter-enabled').checked = d.RESPONSE_FILTER_ENABLED !== false;
+    document.getElementById('vtuber-actions-enabled').checked = d.ACTIONS_ENABLED !== false;
     document.getElementById('vts-host').value = d.VTS_HOST || 'localhost';
     document.getElementById('vts-port').value = d.VTS_PORT || 8002;
     const badge = document.getElementById('badge-vtuber-tab');
@@ -2848,7 +2976,92 @@ function vtuberLoadConfig() {
       badge.textContent = '○ Sin API key';
     }
     vtuberLoadStats();
+    vtuberLoadLore();
   }).catch(() => {});
+}
+
+function vtuberFillOutfits(d) {
+  const configs = [
+    ['vtuber-outfit', d.OUTFITS && d.OUTFITS.grim, d.CURRENT_OUTFIT],
+    ['vtuber-snak-outfit', d.OUTFITS && d.OUTFITS.snak, d.CURRENT_SNAK_OUTFIT],
+  ];
+  for (const [id, list, current] of configs) {
+    const select = document.getElementById(id);
+    if (!select) continue;
+    select.innerHTML = '';
+    for (const outfit of (list || [])) {
+      const opt = document.createElement('option');
+      opt.value = outfit.key;
+      opt.textContent = outfit.label + (outfit.default ? ' (predeterminado)' : '');
+      select.appendChild(opt);
+    }
+    if (current) select.value = current;
+  }
+}
+
+function vtuberLoadLore() {
+  const container = document.getElementById('vtuber-lore-list');
+  if (!container) return;
+  fetch('/api/vtuber/lore').then(r => r.json()).then(d => {
+    container.innerHTML = '';
+    if (!d.ok || !d.entries || !d.entries.length) {
+      const empty = document.createElement('div');
+      empty.style.color = '#484f58';
+      empty.textContent = 'Todavía no hay lore guardado.';
+      container.appendChild(empty);
+      return;
+    }
+    for (const entry of d.entries) {
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex;align-items:flex-start;gap:8px;padding:6px 8px;background:#0d1117;border:1px solid #30363d;border-radius:6px';
+      const text = document.createElement('div');
+      text.style.cssText = 'flex:1;min-width:0';
+      const key = document.createElement('strong');
+      key.textContent = entry.key + ': ';
+      const value = document.createElement('span');
+      value.textContent = entry.value;
+      const meta = document.createElement('span');
+      meta.style.cssText = 'color:#484f58;font-size:10px;margin-left:6px';
+      meta.textContent = '[' + (entry.category || 'lore') + ' · ' + (entry.status || 'approved') + ']';
+      text.appendChild(key);
+      text.appendChild(value);
+      text.appendChild(meta);
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'btn btn-sm';
+      del.textContent = '🗑️';
+      del.style.color = '#f85149';
+      del.onclick = () => vtuberDeleteLore(entry.id);
+      row.appendChild(text);
+      row.appendChild(del);
+      container.appendChild(row);
+    }
+  }).catch(() => {});
+}
+
+function vtuberSaveLore() {
+  const key = document.getElementById('vtuber-lore-key').value.trim();
+  const value = document.getElementById('vtuber-lore-value').value.trim();
+  const category = document.getElementById('vtuber-lore-category').value.trim() || 'lore';
+  if (!key || !value) return alert('Escribe una clave y un valor para el lore.');
+  fetch('/api/vtuber/lore', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ key, value, category, status: 'approved' })
+  }).then(r => r.json()).then(d => {
+    if (!d.ok) return alert('Error: ' + d.message);
+    document.getElementById('vtuber-lore-key').value = '';
+    document.getElementById('vtuber-lore-value').value = '';
+    document.getElementById('vtuber-lore-category').value = '';
+    vtuberLoadLore();
+  }).catch(err => alert('Error de red: ' + err.message));
+}
+
+function vtuberDeleteLore(id) {
+  if (!confirm('¿Borrar este lore?')) return;
+  fetch('/api/vtuber/lore/' + id, { method: 'DELETE' })
+    .then(r => r.json())
+    .then(() => vtuberLoadLore())
+    .catch(() => {});
 }
 
 function vtuberLoadStats() {
@@ -2880,13 +3093,19 @@ function vtuberSaveConfig() {
     API_KEY: document.getElementById('vtuber-apikey').value.trim() || undefined,
     TEMPERATURE: parseFloat(document.getElementById('vtuber-temperature').value),
     MAX_TOKENS: parseInt(document.getElementById('vtuber-max-tokens').value, 10),
+    MAX_REPLY_CHARS: parseInt(document.getElementById('vtuber-max-reply-chars').value, 10),
     MAX_HISTORY_TURNS: parseInt(document.getElementById('vtuber-max-history').value, 10),
+    CURRENT_OUTFIT: document.getElementById('vtuber-outfit').value || undefined,
+    CURRENT_SNAK_OUTFIT: document.getElementById('vtuber-snak-outfit').value || undefined,
+    PROACTIVE_CHAT_ENABLED: document.getElementById('vtuber-proactive-enabled').checked,
+    PROACTIVE_CHAT_IDLE_MINUTES: parseInt(document.getElementById('vtuber-proactive-idle-minutes').value, 10),
     VTUBER_NAME: document.getElementById('vtuber-name').value.trim(),
     COMMAND: document.getElementById('vtuber-command').value.trim(),
     MEMORY_ENABLED: document.getElementById('vtuber-memory-enabled').checked,
     MOOD_ENABLED: document.getElementById('vtuber-mood-enabled').checked,
     TOPICS_ENABLED: document.getElementById('vtuber-topics-enabled').checked,
-    RESPONSE_FILTER_ENABLED: document.getElementById('vtuber-filter-enabled').checked
+    RESPONSE_FILTER_ENABLED: document.getElementById('vtuber-filter-enabled').checked,
+    ACTIONS_ENABLED: document.getElementById('vtuber-actions-enabled').checked
   };
   fetch('/api/vtuber/config', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -3142,10 +3361,87 @@ function escHtml(s) {
   return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 }
 
+// -- Plataformas (YouTube / Twitch) --
+function platformsLoad() {
+  fetch('/api/platforms').then(r => r.json()).then(d => {
+    if (d.platforms) { platformState = d.platforms; platformsRender(); }
+  }).catch(() => setBadge('badge-platforms', 'badge-off', '○ Error de conexión'));
+}
+
+function platformsRender() {
+  if (!platformState) return;
+  let active = 0;
+  for (const name of ['youtube', 'twitch']) {
+    const p = platformState[name];
+    if (!p) continue;
+    const card = document.getElementById('plat-card-' + name);
+    const input = document.getElementById('plat-toggle-' + name);
+    const state = document.getElementById('plat-state-' + name);
+    if (card) card.classList.toggle('off', !p.enabled);
+    if (input) input.checked = !!p.enabled;
+    if (p.enabled) active++;
+    if (state) {
+      if (!p.enabled) { state.textContent = '⏸ Deshabilitada — no conecta ni loguea'; state.style.color = '#8b949e'; }
+      else if (p.connected) { state.textContent = '● Conectada a Streamer.bot'; state.style.color = '#3fb950'; }
+      else { state.textContent = '○ Habilitada — esperando Streamer.bot'; state.style.color = '#d29922'; }
+    }
+    updatePlatformBadge(name, p);
+  }
+  const b = document.getElementById('badge-platforms');
+  if (b) {
+    b.className = 'badge ' + (active ? 'badge-ok' : 'badge-gray');
+    b.textContent = active + '/2 plataformas activas';
+  }
+}
+
+function updatePlatformBadge(name, p) {
+  const el = document.getElementById('badge-' + name);
+  if (!el) return;
+  const short = name === 'youtube' ? 'YT' : 'TWITCH';
+  if (!p.enabled) { el.className = 'badge badge-gray'; el.textContent = '⏸ ' + short; }
+  else if (p.connected) { el.className = 'badge badge-ok'; el.textContent = '● ' + short; }
+  else { el.className = 'badge badge-off'; el.textContent = '○ ' + short; }
+}
+
+function handlePlatformStatus(d) {
+  const name = d._source;
+  if (name !== 'youtube' && name !== 'twitch') return;
+  const snap = { enabled: !d.disabled, connected: !!d.connected };
+  if (!platformState) { updatePlatformBadge(name, snap); return; }
+  const p = platformState[name];
+  if (!p) return;
+  if (typeof d.disabled === 'boolean') p.enabled = !d.disabled;
+  if (typeof d.connected === 'boolean') p.connected = d.connected;
+  platformsRender();
+}
+
+function platformsToggle(name, enabled) {
+  const input = document.getElementById('plat-toggle-' + name);
+  if (input) input.disabled = true;
+  fetch('/api/platforms/toggle', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ platform: name, enabled })
+  }).then(async r => {
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || 'No se pudo guardar');
+    platformState = d.platforms;
+    platformsRender();
+    const label = name === 'youtube' ? 'YouTube' : 'Twitch';
+    addSystemMsg((enabled ? '▶️ ' : '⏸ ') + label + (enabled ? ' habilitada' : ' deshabilitada'));
+  }).catch(e => {
+    if (input) input.checked = !enabled;
+    alert('No se pudo cambiar la plataforma: ' + e.message);
+  }).finally(() => {
+    if (input) input.disabled = false;
+  });
+}
+
 // -- Init --
 window.addEventListener('beforeunload', () => { if (statusPollInterval) clearInterval(statusPollInterval); });
 connectSSE();
 fetchStatus();
+platformsLoad();
 gachaLoadStats();
 fetch('/api/vtuber/status').then(r => r.json()).then(d => {
   if (d.connected) setBadge('badge-vtuber', 'badge-ok', '● VTUBER');

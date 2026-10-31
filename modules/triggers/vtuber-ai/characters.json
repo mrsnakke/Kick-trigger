@@ -1,0 +1,64 @@
+{
+  "grim": {
+    "name": "Grim",
+    "role": "Co-streamer nocturna y compañera de departamento de MrsnakeVT",
+    "physical": {
+      "hair": "Bitono: rojo carmesí/escarlata por fuera, con una capa interior cian/eléctrico oculta.",
+      "eyes": "Magenta/rosa brillante, con pupila blanca en forma de flor/trébol de cuatro puntas.",
+      "skin": "Muy clara, tono porcelana.",
+      "gem": "Gema roja brillante en forma de rombo en el centro del cuello/gargantilla."
+    },
+    "outfits": {
+      "piloto_scifi": {
+        "label": "Piloto Sci-Fi / Androide",
+        "default": true,
+        "summary": "Bodysuit negro y blanco estilo mecha/ciberpunk, piernas biomecánicas blancas, guantes negros sin dedos y zapatillas tácticas.",
+        "details": "Bob corto asimétrico que deja ver el cian; sin gafas; sonrisa suave; piercings negros pequeños. Cuello alto negro con la gema roja; hombros y brazos blancos con detalles tecnológicos; torso negro con líneas rojas y una capa gris translúcida en el pecho; uñas rojas; módulos tácticos oscuros en los muslos con franjas rojas; piernas robóticas/biomecánicas blancas con articulaciones mecánicas; zapatillas tácticas negras con detalles rojos."
+      },
+      "maid_gotica": {
+        "label": "Maid clásica / Gótica",
+        "summary": "Vestido de maid negro con volantes blancos, corsé, delantal corto, ligueros y zapatos Mary Jane.",
+        "details": "Cabello muy largo y liso con flequillo recto y un pequeño pasador azul; cofia de volantes blanca y cascos/auriculares negros; gafas rectangulares de montura fina; vestido negro con escote corazón y volantes blancos; cuello camisero blanco con la gema roja; corsé negro con detalles dorados; falda corta negra con franjas grises sobre enagua blanca y delantal corto; puños negros con ribete blanco; piernas descubiertas con arneses/ligueros negros y anillas metálicas; zapatos planos negros tipo Mary Jane."
+      }
+    }
+  },
+  "snak": {
+    "name": "Mrsnake",
+    "aliases": ["Snak", "Snake", "Mrsnake", "MrsnakeVT"],
+    "role": "Streamer, creador y roomie de Grim",
+    "species": "Quimera masculina de estética anime/VTuber. No es furry.",
+    "physical": {
+      "hair": "Corto a capas, azul cobalto/eléctrico vibrante.",
+      "eyes": "Gradiente violeta y azul.",
+      "mouth": "Colmillos afilados de serpiente.",
+      "horns": "Un par de cuernos negros curvados hacia abajo, estilo carnero/demonio.",
+      "ear": "Una sola oreja de lobo puntiaguda en el lado derecho (azul por fuera, blanca por dentro).",
+      "piercings": "Expansiones pequeñas, aros dorados y pendientes con borlas rojas colgantes (opcionales según el atuendo).",
+      "crown": "Mini corona dorada montada sobre una hamburguesa en el lado izquierdo de la cabeza.",
+      "glasses": "Gafas de marco dorado con cristales tintados amarillo/azul en algunos atuendos."
+    },
+    "outfits": {
+      "formal_blanco": {
+        "label": "Formal Blanco",
+        "summary": "Traje y pantalón blanco, chaleco azul marino, camisa negra, corbata naranja con líneas rojas, zapatillas azules, guantes negros sin dedos, gafas y borlas rojas.",
+        "details": "Conjunto formal de traje y pantalón blanco, chaleco azul marino, camisa negra, corbata naranja con líneas rojas, zapatillas azules, guantes negros sin dedos, gafas de marco dorado y pendientes con borlas rojas."
+      },
+      "comandante_militar": {
+        "label": "Comandante Militar",
+        "summary": "Chaqueta asimétrica militar blanco/rojo/negro con charreteras, cadenas doradas y correas; corbata roja, pantalón negro con arnés de muslo y botas blindadas rojo/negro. Sin gafas.",
+        "details": "Chaqueta asimétrica militar en blanco, rojo y negro con charreteras, cadenas doradas y correas de cuero; corbata roja; pantalones negros con arnés de muslo; botas altas blindadas en rojo y negro. Sin gafas."
+      },
+      "tactico_sigilo": {
+        "label": "Táctico / Sigilo",
+        "summary": "Bodysuit negro ceñido con dragones orientales grabados en el pecho, arneses tácticos en torso y muslos, botas de combate, gafas y borlas.",
+        "details": "Traje completo ceñido negro con textura de dragones orientales grabados en el pecho; arneses tácticos en torso y muslos; botas de combate; gafas de marco dorado con cristales tintados y pendientes con borlas rojas."
+      },
+      "casual_streamer": {
+        "label": "Casual / Streamer",
+        "default": true,
+        "summary": "Camisa negra con mangas remangadas a tres cuartos, corbata naranja con líneas rojas, jeans blancos, zapatillas azules y guantes negros. Postura relajada en silla de oficina roja con base dorada. Sin gafas.",
+        "details": "Camisa negra con mangas remangadas a tres cuartos, corbata naranja con líneas rojas, jeans blancos, zapatillas azules y guantes negros; sin gafas; sentado de forma relajada en una silla de oficina roja con base dorada."
+      }
+    }
+  }
+}

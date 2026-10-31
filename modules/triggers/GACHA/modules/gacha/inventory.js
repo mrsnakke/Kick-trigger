@@ -23,11 +23,12 @@ async function addCharacters(userId, characters, userName) {
       dropped++
       continue
     }
-    const arr = u[c.rarity]
+    const rarity = store.normalizeRarity(c.rarity)
+    const arr = u[rarity]
     if (arr && !arr.includes(c.name)) {
       arr.push(c.name)
       added++
-      console.log('[INV] Added', c.name, '(' + c.rarity + ') to', userName || userId)
+      console.log('[INV] Added', c.name, '(' + rarity + ') to', userName || userId)
     }
   }
   u.total_pulls = (u.total_pulls || 0) + added

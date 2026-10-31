@@ -11,6 +11,7 @@ Diseñada para que un desarrollador nuevo pueda ponerse al día en poco tiempo.
 | Entender cómo está armado y por dónde fluyen los datos | [arquitectura.md](arquitectura.md) |
 | Añadir una funcionalidad/módulo nuevo de principio a fin | [guias/crear-modulo.md](guias/crear-modulo.md) |
 | Modificar o extender algo que ya existe | [guias/modificar-modulo.md](guias/modificar-modulo.md) |
+| Auditar y limpiar de forma segura la memoria social de Grim | [guias/limpiar-memoria-grim.md](guias/limpiar-memoria-grim.md) |
 | Ver qué hace un módulo concreto | [modulos/](modulos/) |
 | Consultar la lista completa de endpoints / eventos / comandos | [referencia/](referencia/) |
 | Conocer las convenciones y reglas de desarrollo | [estandares.md](estandares.md) |
@@ -24,9 +25,11 @@ Diseñada para que un desarrollador nuevo pueda ponerse al día en poco tiempo.
 ### Guías prácticas (paso a paso)
 - [Cómo añadir un módulo nuevo](guias/crear-modulo.md)
 - [Cómo modificar / extender un módulo existente](guias/modificar-modulo.md)
+- [Cómo auditar y limpiar la memoria social de Grim](guias/limpiar-memoria-grim.md)
 
 ### Módulos del core (`modules/`)
 - [Core — auth, webhook, chat, tunnel, sse, events, forwarder, state, config](modulos/core.md)
+- [Plataformas — encender/apagar los puentes de YouTube y Twitch](modulos/plataformas.md)
 
 ### Módulos de reacción (`modules/triggers/`)
 - [YouTube — puente de eventos de YouTube vía Streamer.bot](modulos/youtube.md)
@@ -57,7 +60,6 @@ Diseñada para que un desarrollador nuevo pueda ponerse al día en poco tiempo.
 - [API de Kick (OAuth, endpoints, webhooks)](referencias/kick-api.md)
 - [API de DeepSeek (modelos, tool calls, visión)](referencias/deepseek-api.md)
 - [Cloudflare Tunnel](referencias/cloudflare-tunnel.md)
-- [TTS standalone (servidor independiente)](referencias/tts-standalone.md)
 
 ---
 

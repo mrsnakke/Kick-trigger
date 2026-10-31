@@ -3,7 +3,7 @@
     "COMMAND": "!sp",
     "MAX_TEXT_LENGTH": 600,
     "KICKBONKS_URL": "http://192.168.1.127:3030",
-    "FORCE_SABINA": true
+    "FORCE_SABINA": false
   },
   "bannedWords": [
     "cara de gato",
@@ -12,73 +12,73 @@
   "userAliases": {
     "mrsnakevt": {
       "username": "MrSnakeVT",
-      "voice": "23",
-      "updatedAt": "2026-10-14T10:47:45.539Z"
+      "voice": "2",
+      "updatedAt": "2026-10-28T06:01:30.572Z"
     },
     "geostav": {
       "username": "Geostav",
+      "voice": "2",
+      "updatedAt": "2026-10-29T02:09:22.856Z"
+    },
+    "battle_ship": {
+      "username": "Battle_ship",
+      "voice": "3",
+      "updatedAt": "2026-10-29T04:50:55.873Z"
+    },
+    "teddyajp": {
+      "username": "teddyajp",
       "voice": "1",
-      "updatedAt": "2026-10-19T00:27:57.208Z"
+      "updatedAt": "2026-10-25T02:34:01.503Z"
+    },
+    "daii_vv": {
+      "username": "Daii_vv",
+      "voice": "1",
+      "updatedAt": "2026-10-25T02:36:10.149Z"
+    },
+    "tomoyukii": {
+      "username": "tomoyukii",
+      "voice": "1",
+      "updatedAt": "2026-10-25T03:17:14.336Z"
+    },
+    "mistico777": {
+      "username": "Mistico777",
+      "voice": "1",
+      "updatedAt": "2026-10-25T03:17:43.381Z"
+    },
+    "darkoria88": {
+      "username": "Darkoria88",
+      "voice": "12",
+      "updatedAt": "2026-10-25T04:25:09.104Z"
     },
     "z3dow": {
       "username": "Z3dow",
       "voice": "3",
-      "updatedAt": "2026-07-21T05:36:41.223Z"
+      "updatedAt": "2026-10-25T04:24:48.779Z"
     },
-    "niwde39": {
-      "username": "niwde39",
-      "voice": "23",
-      "updatedAt": "2026-07-03T04:15:58.857Z"
+    "symphonyzmiaus": {
+      "username": "SymphonyzMiaus",
+      "voice": "1",
+      "updatedAt": "2026-10-25T04:29:34.184Z"
     },
-    "aimikaih": {
-      "username": "Aimikaih",
-      "voice": "21",
-      "updatedAt": "2026-08-13T06:28:57.206Z"
+    "gerssh": {
+      "username": "gerssh",
+      "voice": "1",
+      "updatedAt": "2026-10-25T04:41:31.617Z"
     },
-    "andreh26": {
-      "username": "AndreH26",
-      "voice": "22",
-      "updatedAt": "2026-07-09T06:36:27.935Z"
+    "imfer0": {
+      "username": "ImFer0",
+      "voice": "1",
+      "updatedAt": "2026-10-25T05:00:37.775Z"
     },
     "joseaguacate": {
       "username": "JoseAguacate",
       "voice": "3",
-      "updatedAt": "2026-07-11T07:02:20.986Z"
+      "updatedAt": "2026-10-25T05:04:35.308Z"
     },
-    "daii_vv": {
-      "username": "Daii_vv",
-      "voice": "23",
-      "updatedAt": "2026-07-12T03:29:07.447Z"
-    },
-    "symphonyzmiaus": {
-      "username": "SymphonyzMiaus",
-      "voice": "23",
-      "updatedAt": "2026-07-12T03:28:17.931Z"
-    },
-    "daiferdas02": {
-      "username": "Daiferdas02",
-      "voice": "23",
-      "updatedAt": "2026-07-17T05:31:04.933Z"
-    },
-    "brinone1": {
-      "username": "BrinOne1",
-      "voice": "21",
-      "updatedAt": "2026-08-14T02:34:35.992Z"
-    },
-    "yuan64": {
-      "username": "Yuan64",
+    "thedarklist98": {
+      "username": "TheDarkList98",
       "voice": "1",
-      "updatedAt": "2026-08-18T02:47:32.163Z"
-    },
-    "0geostav": {
-      "username": "0Geostav",
-      "voice": "22",
-      "updatedAt": "2026-10-01T03:32:11.460Z"
-    },
-    "wilhernandez-d7z": {
-      "username": "WilHernandez-d7z",
-      "voice": "1",
-      "updatedAt": "2026-10-01T03:32:19.342Z"
+      "updatedAt": "2026-10-26T06:28:10.863Z"
     }
   }
 }

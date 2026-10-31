@@ -2,6 +2,7 @@ const { Router } = require('express')
 const path = require('path')
 const multer = require('multer')
 const store = require('../modules/data/store')
+const trades = require('../modules/trades/manager')
 const router = Router()
 const upload = multer({ storage: multer.memoryStorage() })
 
@@ -325,29 +326,32 @@ router.get('/clear-all-data', async (req, res) => {
 // ─── trades ───
 
 router.get('/trades', (req, res) => {
-  const trades = Object.values(store.state.trades).map(t => ({
+  const list = Object.values(store.state.trades).map(t => ({
     id: t.id,
+    shortId: t.shortId,
+    type: t.type,
     status: t.status,
     offeringId: t.offeringId,
     offeringName: t.offeringName,
     receivingId: t.receivingId,
     receivingName: t.receivingName,
     characterName: t.characterName,
+    receivingCharacter: t.receivingCharacter,
     createdAt: t.createdAt,
+    expiresAt: t.expiresAt,
     completedAt: t.completedAt
   }))
-  res.json(trades)
+  res.json(list)
 })
 
 router.delete('/trades/:id', async (req, res) => {
-  const { id } = req.params
-  const trade = store.state.trades[id]
+  const trade = trades.findTradeByRef(req.params.id)
   if (!trade) return res.status(404).json({ error: 'Trade not found' })
   if (trade.status !== 'pending') return res.status(400).json({ error: 'Only pending trades can be cancelled by admin' })
   trade.status = 'cancelled'
   await store.saveTrades()
-  console.log('[ADMIN] Admin cancelled trade', id)
-  res.json({ message: `Trade ${id.slice(0, 8)} cancelled.` })
+  console.log('[ADMIN] Admin cancelled trade', trade.shortId || trade.id)
+  res.json({ message: `Trade ${trade.shortId || trade.id} cancelled.` })
 })
 
 module.exports = router

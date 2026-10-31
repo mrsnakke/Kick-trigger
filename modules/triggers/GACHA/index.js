@@ -4,6 +4,7 @@ const { Router } = require('express')
 const path = require('path')
 const wsPush = require('./lib/ws-push')
 const store = require('./modules/data/store')
+const trades = require('./modules/trades/manager')
 const sse = require('../../sse')
 
 const router = Router()
@@ -58,9 +59,13 @@ router.get('/api/commands', (req, res) => {
     { cmd: '!pj <personaje>', desc: 'Muestra carta del personaje en overlay (view.html)', perm: 'user', mod: 'gacha' },
     { cmd: '!lista', desc: 'Lista personajes disponibles 4★ y 5★ del banner + promocionales', perm: 'user', mod: 'gacha' },
     { cmd: '!top', desc: 'Top 3 coleccionistas con más personajes', perm: 'user', mod: 'gacha' },
-    { cmd: '!trade <tu_personaje> por <su_personaje> @usuario', desc: 'Crea intercambio de 5★', perm: 'user', mod: 'gacha' },
-    { cmd: '!aceptar_trade / !accept_trade <ID>', desc: 'Acepta un trade (debes ser destinatario)', perm: 'user', mod: 'gacha' },
-    { cmd: '!rechazar_trade / !reject_trade <ID>', desc: 'Cancela/rechaza un trade', perm: 'user', mod: 'gacha' },
+    { cmd: '!trade', desc: 'Instrucciones de intercambio y regalo (sin argumentos)', perm: 'user', mod: 'gacha' },
+    { cmd: '!trade @usuario <tu_pj> por <su_pj>', desc: 'Propone un intercambio de 5★', perm: 'user', mod: 'gacha' },
+    { cmd: '!regalar @usuario <pj>', desc: 'Regala un personaje 5★ (el otro acepta)', perm: 'user', mod: 'gacha' },
+    { cmd: '!ta [@usuario|#id]', desc: 'Acepta un trade/regalo pendiente', perm: 'user', mod: 'gacha' },
+    { cmd: '!tr [@usuario|#id]', desc: 'Rechaza o cancela un trade pendiente', perm: 'user', mod: 'gacha' },
+    { cmd: '!trades', desc: 'Lista tus trades pendientes', perm: 'user', mod: 'gacha' },
+    { cmd: '!gachahelp', desc: 'Ayuda rápida de comandos del gacha', perm: 'user', mod: 'gacha' },
     { cmd: '!keys @usuario <cantidad>', desc: 'Añade llaves a un usuario', perm: 'mod', mod: 'gacha' },
     { cmd: '!givechar @usuario <personaje>', desc: 'Entrega personaje al inventario', perm: 'mod', mod: 'gacha' },
     { cmd: '!takechar @usuario <personaje>', desc: 'Quita personaje del inventario', perm: 'mod', mod: 'gacha' },
@@ -87,6 +92,10 @@ async function init() {
   initialized = true
 
   await store.init()
+  // migra trades viejos (characterName → swap/gift) y expira los que ya vencieron
+  const normalized = trades.normalizeAll()
+  const expired = trades.expireTrades()
+  if (normalized || expired) await store.saveTrades()
   console.log('[GACHA] Data loaded')
 
   // register event handlers (commands.js hooks into event bus directly)

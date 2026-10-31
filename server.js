@@ -17,7 +17,8 @@ const os = require('os')
     'Strinova': '\x1b[36m',   'OBS-Actions': '\x1b[35m','OBS': '\x1b[35m',
     'EVENT-ACTIONS': '\x1b[35m', 'FIGHT': '\x1b[31m',   'GrimMemory': '\x1b[35m',
     'Store': '\x1b[33m',      'WEBHOOK': '\x1b[36m',    'SSE': '\x1b[90m',
-    'SUB': '\x1b[32m',
+    'SUB': '\x1b[32m',        'YOUTUBE': '\x1b[31m',    'TWITCH': '\x1b[35m',
+    'PLATFORMS': '\x1b[36m',
   }
   const RST = '\x1b[0m'
   const re = /\[([A-Za-z0-9_-]+)\]/
@@ -58,8 +59,7 @@ const fighting = require('./modules/triggers/fighting')
 const sevenTv = require('./modules/7tv')
 const profile = require('./modules/profile')
 const chatwidgetConfig = require('./modules/chatwidget-config')
-const youtube = require('./modules/triggers/youtube')
-const twitch = require('./modules/triggers/twitch')
+const platforms = require('./modules/platforms')
 
 const app = express()
 const server = http.createServer(app)
@@ -136,9 +136,14 @@ app.get('/api/status', (req, res) => {
     channelSlug: state.channelSlug,
     eventsCounter: state.eventsCounter,
     sseClients: state.sseClients.length,
-    lanIp: state.lanIp
+    lanIp: state.lanIp,
+    platforms: platforms.getStatus()
   })
 })
+
+// -- Plataformas externas (YouTube / Twitch): interruptor persistente --
+app.get('/api/platforms', platforms.handleGet)
+app.post('/api/platforms/toggle', express.json(), platforms.handleToggle)
 
 // -- Suscripción a eventos --
 app.get('/api/events/subscriptions', events.listHandler)
@@ -156,6 +161,7 @@ app.post('/api/tts/user-alias/delete', express.json(), ttsTrigger.handleDeleteUs
 app.post('/api/tts/toggle', express.json(), ttsTrigger.handleToggleBot)
 app.get('/api/tts/status', ttsTrigger.handleGetStatus)
 app.get('/api/tts/voices', ttsTrigger.handleGetVoices)
+app.get('/api/tts/health', ttsTrigger.handleVoiceHealth)
 app.get('/api/tts/outputs', ttsTrigger.handleGetOutputs)
 app.post('/api/tts/speak-now', express.json(), ttsTrigger.handleSpeakNow)
 app.post('/api/tts/speak-queue', express.json(), ttsTrigger.handleSpeakQueue)
@@ -179,6 +185,11 @@ app.post('/api/vtuber/vts/param', express.json(), vtuber.handleVTSInjectParam)
 app.post('/api/vtuber/memory/clear', express.json(), vtuber.handleClearMemory)
 app.get('/api/vtuber/memory/stats', vtuber.handleMemoryStats)
 app.get('/api/vtuber/mood', vtuber.handleMoodStatus)
+app.get('/api/vtuber/lore', vtuber.handleGetLore)
+app.post('/api/vtuber/lore', express.json(), vtuber.handleSaveLore)
+app.delete('/api/vtuber/lore/:id', vtuber.handleDeleteLore)
+app.get('/api/vtuber/stats', vtuber.handleStreamStats)
+app.get('/api/vtuber/actions', vtuber.handleActionAudit)
 
 // -- Voice Chat (voz privada → Grim → TTS) --
 app.get('/api/voice-chat/status', (_req, res) => {
@@ -311,9 +322,9 @@ server.listen(config.PORT, async () => {
   // Iniciar módulo Strinova
   strinova.init()
 
-  // Puentes de YouTube y Twitch (WebSocket de Streamer.bot). Sin router: no exponen endpoints.
-  youtube.init()
-  twitch.init()
+  // Puentes de YouTube y Twitch (WebSocket de Streamer.bot). Solo arrancan los habilitados
+  // en modules/platforms/platforms-data.json; se pueden encender/apagar desde el dashboard.
+  platforms.init()
 
   // Iniciar módulo Music
   setTimeout(() => music.init().catch(e => console.error('[MUSIC] Error init:', e.message)), 5000)

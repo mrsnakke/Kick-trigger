@@ -182,6 +182,18 @@ const NORMALIZE = {
       ended_at: null,
     },
   }),
+
+  BroadcastEnded: (d) => ({
+    event: 'livestream.status.updated',
+    id: `be_${d.broadcast?.id || d.broadcast?.channelId || 'unknown'}_${d.endedAt || d.actualEndTime || ''}`,
+    payload: {
+      broadcaster: bc(d.broadcast),
+      is_live: false,
+      title: d.broadcast?.title || '',
+      started_at: d.broadcast?.actualStartTime || null,
+      ended_at: d.endedAt || d.actualEndTime || new Date().toISOString(),
+    },
+  }),
 }
 
 // El nombre real del evento lleva la S mayúscula ("MileStone"); el schema la escribe "Milestone".

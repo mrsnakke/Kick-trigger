@@ -20,7 +20,7 @@ GACHA/
 │   ├── data/store.js     # Store central (inventarios, personajes, banners)
 │   ├── gacha/engine.js   # Motor de gacha (pulls, pity, probabilidades)
 │   ├── gacha/inventory.js# Gestión de inventarios
-│   ├── trades/manager.js # Sistema de intercambios
+│   ├── trades/manager.js # Intercambios y regalos (swap/gift)
 │   └── events/commands.js# Handlers de comandos del chat
 │
 ├── routes/
@@ -41,7 +41,8 @@ GACHA/
 - Banners **standard** y **seasonal**.
 - Inventario por usuario (persistencia JSON).
 - Llaves diarias (`!daily`).
-- **Trades** de 5★ entre usuarios.
+- **Trades** de 5★ entre usuarios: intercambio real (ambas cartas) o regalo (una carta),
+  con aceptación explícita del receptor y expiración a las 24 h.
 - Overlays OBS vía WebSocket (`/ws/gacha`).
 - Subida de imágenes a GitHub (GachaWish).
 - Estadísticas globales.
@@ -58,9 +59,13 @@ GACHA/
 | `!pj <personaje>` | Carta del personaje en overlay | User |
 | `!lista` | Personajes disponibles del banner | User |
 | `!top` | Top 3 coleccionistas | User |
-| `!trade <tu_pj> por <su_pj> @usuario` | Crear intercambio 5★ | User |
-| `!aceptar_trade` / `!accept_trade <ID>` | Aceptar trade | User |
-| `!rechazar_trade` / `!reject_trade <ID>` | Rechazar/cancelar trade | User |
+| `!trade` | Instrucciones de intercambio **y regalo** | User |
+| `!trade @usuario <tu_pj> por <su_pj>` | Proponer intercambio 5★ | User |
+| `!regalar @usuario <pj>` | Regalar una carta 5★ | User |
+| `!ta [@usuario\|#id]` | Aceptar trade/regalo pendiente | User |
+| `!tr [@usuario\|#id]` | Rechazar/cancelar trade | User |
+| `!trades` | Ver trades pendientes | User |
+| `!gachahelp` | Ayuda rápida de comandos | User |
 | `!keys @usuario <n>` | Dar llaves | Mod |
 | `!givechar @usuario <pj>` | Dar personaje | Mod |
 | `!takechar @usuario <pj>` | Quitar personaje | Mod |
@@ -75,6 +80,42 @@ GACHA/
 | `!charinfo <pj>` | Info personaje | Mod |
 | `!announce <msg>` | Anunciar en chat | Mod |
 
+## Cómo tradear (intercambio y regalo)
+
+Solo se pueden tradear cartas **5★**. El receptor siempre debe aceptar: nada se mueve
+hasta que escribe el comando de aceptación.
+
+### Intercambio (carta por carta)
+
+1. **Quien inicia** escribe:
+   ```
+   !trade @usuario TU_CARTA por SU_CARTA
+   ```
+   Ejemplo: `!trade @Fulano Zero Two por Rem` → tú das Zero Two, Fulano da Rem.
+2. El bot avisa a la otra persona. **Quien recibe** escribe:
+   ```
+   !ta @usuario_del_que_inicia
+   ```
+   Si solo tiene un trade pendiente, basta con `!ta`.
+3. Al aceptar, ambas cartas se intercambian al instante.
+
+### Regalo (una sola carta)
+
+1. **Quien regala** escribe:
+   ```
+   !regalar @usuario TU_CARTA
+   ```
+2. **Quien recibe** acepta con `!ta @usuario_del_que_regala`.
+
+### Gestión
+
+- `!trades` — lista tus pendientes (recibidos y enviados, con horas restantes).
+- `!tr @usuario` — rechaza (si te lo enviaron) o cancela (si lo enviaste).
+- `!trade` sin argumentos — muestra estas instrucciones (también las de regalo) en el chat.
+- Los trades expiran a las **24 h** y solo puede haber **uno pendiente por pareja**.
+- Se bloquea el trade si alguna de las dos personas ya tiene la carta que iba a recibir
+  (así ninguna carta se pierde por duplicado).
+
 ## Endpoints HTTP (montados en `/gacha`)
 
 | Ruta | Método | Descripción |
@@ -83,8 +124,8 @@ GACHA/
 | `/api/commands` | GET | Lista de comandos (usa el dashboard) |
 | `/api/view-character?userId&userName&characterName` | GET | Carta de personaje para overlay |
 | `/api/trades/:userName` | GET | Trades de un usuario |
-| `/api/trade/:id/accept` | POST | Aceptar trade |
-| `/api/trade/:id/cancel` | POST | Cancelar trade |
+| `/api/trade/:id/accept` | POST | Aceptar trade (`:id` = UUID o id corto) |
+| `/api/trade/:id/cancel` | POST | Cancelar trade (`:id` = UUID o id corto) |
 | `/api/show-character?characterName` | GET | Mostrar personaje |
 | `/admin/characters` | GET | Lista de personajes |
 | `/admin/character-details/:name` | GET | Detalle de personaje |

@@ -6,7 +6,7 @@ const { cleanText } = require('./text-utils');
 
 const DB_PATH = path.join(__dirname, '../../../data/grim-memory.db');
 const LOG_DIR = process.env.VTUBER_LOG_DIR || './logs/vtuber-ai';
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 const dataDir = path.dirname(DB_PATH);
 if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
@@ -66,6 +66,7 @@ class GrimMemory {
         message_count INTEGER DEFAULT 0,
         interests TEXT DEFAULT '{}',
         relationship TEXT DEFAULT 'viewer',
+        language TEXT DEFAULT 'es',
         notes TEXT DEFAULT ''
       );
       CREATE TABLE IF NOT EXISTS daily_summaries (
@@ -118,7 +119,40 @@ class GrimMemory {
         created_at INTEGER
       );
       CREATE INDEX IF NOT EXISTS idx_episodes_end ON episodes(end_time);
+      CREATE TABLE IF NOT EXISTS lore_entries (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        stream_id TEXT,
+        key TEXT NOT NULL,
+        value TEXT NOT NULL,
+        category TEXT DEFAULT 'lore',
+        confidence REAL DEFAULT 1.0,
+        status TEXT DEFAULT 'approved',
+        source TEXT DEFAULT 'manual',
+        created_by TEXT,
+        created_at INTEGER,
+        last_used_at INTEGER,
+        uses INTEGER DEFAULT 0,
+        soft_deleted INTEGER DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS idx_lore_key ON lore_entries(key);
+      CREATE INDEX IF NOT EXISTS idx_lore_status ON lore_entries(status);
+      CREATE TABLE IF NOT EXISTS action_audit (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        username TEXT,
+        action TEXT NOT NULL,
+        params TEXT DEFAULT '{}',
+        status TEXT DEFAULT '',
+        detail TEXT DEFAULT '',
+        created_at INTEGER
+      );
+      CREATE INDEX IF NOT EXISTS idx_action_audit_time ON action_audit(created_at);
     `);
+
+    // Bases creadas antes de la v3 no tienen la columna de idioma.
+    const profileCols = this.db.prepare('PRAGMA table_info(user_profiles)').all().map(c => c.name);
+    if (!profileCols.includes('language')) {
+      this.db.exec("ALTER TABLE user_profiles ADD COLUMN language TEXT DEFAULT 'es'");
+    }
 
     try {
       this.db.exec(`
@@ -598,24 +632,47 @@ class GrimMemory {
     return this.db.prepare('SELECT * FROM user_profiles WHERE username = ? COLLATE NOCASE').get(username);
   }
 
-  _updateUserProfile(username) {
+  _updateUserProfile(username, language) {
     const existing = this._getUserProfile(username);
     const ts = now();
+    const lang = language || null;
     if (!existing) {
-      this.db.prepare('INSERT INTO user_profiles (username, first_seen, last_seen, message_count) VALUES (?, ?, ?, 1)').run(username, ts, ts);
-    } else {
-      this.db.prepare('UPDATE user_profiles SET last_seen = ?, message_count = message_count + 1 WHERE username = ? COLLATE NOCASE').run(ts, username);
+      this.db.prepare(
+        'INSERT INTO user_profiles (username, first_seen, last_seen, message_count, relationship, language) VALUES (?, ?, ?, 1, ?, ?)'
+      ).run(username, ts, ts, 'nuevo', lang || 'es');
+      return;
     }
+
+    const nextCount = (existing.message_count || 0) + 1;
+    const special = new Set(['mod', 'streamer', 'vip', 'owner']);
+    let relationship = existing.relationship || 'viewer';
+    if (!special.has(relationship)) {
+      if (nextCount >= 50) relationship = 'veterano';
+      else if (nextCount >= 10) relationship = 'regular';
+      else relationship = 'nuevo';
+    }
+
+    this.db.prepare(
+      'UPDATE user_profiles SET last_seen = ?, message_count = message_count + 1, relationship = ?, language = COALESCE(?, language) WHERE username = ? COLLATE NOCASE'
+    ).run(ts, relationship, lang, username);
   }
 
-  logMessage(username, role, content, streamId) {
+  setUserLanguage(username, language) {
+    const code = String(language || '').toLowerCase();
+    if (!['es', 'en', 'pt'].includes(code)) return;
+    const existing = this._getUserProfile(username);
+    if (!existing) return;
+    this.db.prepare('UPDATE user_profiles SET language = ? WHERE username = ? COLLATE NOCASE').run(code, username);
+  }
+
+  logMessage(username, role, content, streamId, language) {
     const ts = now();
     const day = new Date().toISOString().slice(0, 10);
     this.db.prepare(
       'INSERT INTO messages (username, role, content, timestamp, day, stream_id) VALUES (?, ?, ?, ?, ?, ?)'
     ).run(username, role, content, ts, day, streamId || null);
     if (role === 'user') {
-      this._updateUserProfile(username);
+      this._updateUserProfile(username, language);
       this._extractKnowledge(username, content);
     }
   }
@@ -640,6 +697,157 @@ class GrimMemory {
   _getTodaySummary() {
     const today = new Date().toISOString().slice(0, 10);
     return this.db.prepare('SELECT * FROM daily_summaries WHERE day = ?').get(today);
+  }
+
+  // ─── lore book ───
+
+  _normalizeLoreKey(key) {
+    return String(key || '').trim().toLowerCase().replace(/\s+/g, ' ').slice(0, 120);
+  }
+
+  addLore({ key, value, category, confidence, createdBy, streamId, status, source }) {
+    const k = this._normalizeLoreKey(key);
+    const v = String(value || '').trim();
+    if (!k || !v) throw new Error('lore: clave y valor requeridos');
+    const ts = now();
+    const cat = String(category || 'lore').trim().toLowerCase().slice(0, 40);
+    const conf = Math.min(1, Math.max(0, confidence != null ? confidence : 1));
+    const st = ['approved', 'pending', 'rejected'].includes(status) ? status : 'approved';
+    const src = String(source || 'manual').slice(0, 40);
+
+    const existing = this.db.prepare(
+      'SELECT * FROM lore_entries WHERE key = ? COLLATE NOCASE AND soft_deleted = 0'
+    ).get(k);
+    if (existing) {
+      const keepApproved = existing.status === 'approved' && st !== 'approved';
+      const nextValue = keepApproved ? existing.value : v;
+      const nextStatus = keepApproved ? 'approved' : st;
+      this.db.prepare(
+        'UPDATE lore_entries SET value = ?, category = ?, confidence = MAX(confidence, ?), status = ?, source = ?, created_by = COALESCE(created_by, ?), stream_id = COALESCE(?, stream_id) WHERE id = ?'
+      ).run(nextValue, cat, conf, nextStatus, src, createdBy || null, streamId || null, existing.id);
+      return existing.id;
+    }
+
+    const info = this.db.prepare(
+      'INSERT INTO lore_entries (stream_id, key, value, category, confidence, status, source, created_by, created_at, last_used_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    ).run(streamId || null, k, v, cat, conf, st, src, createdBy || null, ts, ts);
+    return info.lastInsertRowid;
+  }
+
+  searchLore(query, opts) {
+    opts = opts || {};
+    const limit = opts.limit || 5;
+    const terms = termsOf(query);
+    if (!terms.length) return [];
+
+    const conditions = terms.map(() => '(key LIKE ? OR value LIKE ? OR category LIKE ?)').join(' OR ');
+    const params = [];
+    for (const t of terms) params.push('%' + t + '%', '%' + t + '%', '%' + t + '%');
+    const rows = this.db.prepare(
+      "SELECT * FROM lore_entries WHERE soft_deleted = 0 AND status = 'approved' AND (" + conditions + ') ORDER BY uses DESC, last_used_at DESC LIMIT 30'
+    ).all(...params);
+
+    const scored = rows.map(r => {
+      const line = (r.key + ' ' + r.value + ' ' + r.category).toLowerCase();
+      const hits = terms.filter(t => line.includes(t)).length;
+      return { ...r, hits };
+    }).filter(r => r.hits > 0);
+    scored.sort((a, b) => b.hits - a.hits || (b.uses || 0) - (a.uses || 0) || (b.last_used_at || 0) - (a.last_used_at || 0));
+
+    const out = scored.slice(0, limit);
+    for (const r of out) {
+      this.db.prepare('UPDATE lore_entries SET uses = uses + 1, last_used_at = ? WHERE id = ?').run(now(), r.id);
+    }
+    return out;
+  }
+
+  getRelevantLore(message, limit) {
+    return this.searchLore(message, { limit: limit || 5 });
+  }
+
+  listLore(opts) {
+    opts = opts || {};
+    const limit = Math.min(500, Math.max(1, opts.limit || 200));
+    if (opts.status && opts.status !== 'all') {
+      return this.db.prepare(
+        'SELECT * FROM lore_entries WHERE soft_deleted = 0 AND status = ? ORDER BY category, key LIMIT ?'
+      ).all(opts.status, limit);
+    }
+    return this.db.prepare(
+      'SELECT * FROM lore_entries WHERE soft_deleted = 0 ORDER BY status, category, key LIMIT ?'
+    ).all(limit);
+  }
+
+  updateLore(id, fields) {
+    const row = this.db.prepare('SELECT * FROM lore_entries WHERE id = ? AND soft_deleted = 0').get(id);
+    if (!row) return false;
+    const f = fields || {};
+    const key = f.key !== undefined ? this._normalizeLoreKey(f.key) : row.key;
+    const value = f.value !== undefined ? String(f.value).trim() : row.value;
+    const category = f.category !== undefined ? String(f.category).trim().toLowerCase() : row.category;
+    const status = f.status !== undefined && ['approved', 'pending', 'rejected'].includes(f.status) ? f.status : row.status;
+    if (!key || !value) return false;
+    this.db.prepare(
+      'UPDATE lore_entries SET key = ?, value = ?, category = ?, status = ? WHERE id = ?'
+    ).run(key, value, category || 'lore', status, id);
+    return true;
+  }
+
+  deleteLore(id) {
+    return this.db.prepare('UPDATE lore_entries SET soft_deleted = 1 WHERE id = ?').run(id).changes > 0;
+  }
+
+  deleteLoreByKey(key) {
+    const k = this._normalizeLoreKey(key);
+    return this.db.prepare('UPDATE lore_entries SET soft_deleted = 1 WHERE key = ? COLLATE NOCASE').run(k).changes > 0;
+  }
+
+  // ─── estadísticas de chat y auditoría de acciones ───
+
+  getChatStats(sinceMs) {
+    const since = Number(sinceMs);
+    const bySession = Number.isFinite(since) && since > 0;
+    const today = new Date().toISOString().slice(0, 10);
+    const where = bySession ? 'role = ? AND timestamp >= ?' : 'role = ? AND day = ?';
+    const param = bySession ? since : today;
+
+    const row = this.db.prepare(
+      'SELECT COUNT(*) AS messages, COUNT(DISTINCT LOWER(username)) AS users FROM messages WHERE ' + where
+    ).get('user', param);
+
+    const topChatters = this.db.prepare(
+      'SELECT username, COUNT(*) AS count FROM messages WHERE ' + where +
+      ' GROUP BY LOWER(username) ORDER BY count DESC LIMIT 5'
+    ).all('user', param);
+
+    return {
+      scope: bySession ? 'session' : 'today',
+      messages: row.messages || 0,
+      users: row.users || 0,
+      topChatters,
+    };
+  }
+
+  logAction({ username, action, params, status, detail }) {
+    try {
+      this.db.prepare(
+        'INSERT INTO action_audit (username, action, params, status, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+      ).run(
+        String(username || 'anon').toLowerCase(),
+        String(action || ''),
+        JSON.stringify(params || {}),
+        String(status || ''),
+        String(detail || '').slice(0, 500),
+        now()
+      );
+    } catch (e) {
+      console.warn('[GrimMemory] No se pudo auditar la acción:', e.message);
+    }
+  }
+
+  listActionAudit(limit) {
+    const n = Math.min(200, Math.max(1, Number(limit) || 50));
+    return this.db.prepare('SELECT * FROM action_audit ORDER BY created_at DESC LIMIT ?').all(n);
   }
 
   // ─── episodios ───
@@ -761,6 +969,8 @@ class GrimMemory {
       totalRelations: count('relations'),
       totalEntities: count('entities'),
       totalEpisodes: count('episodes'),
+      totalLore: count('lore_entries'),
+      totalActions: count('action_audit'),
       totalVectors: vectors,
       vectorCoverage: messages > 0 ? Math.round((vectors / messages) * 100) / 100 : 0,
       pendingVectors: this.db.prepare('SELECT COUNT(*) AS c FROM messages WHERE NOT EXISTS (SELECT 1 FROM vectors WHERE kind = ? AND ref_id = messages.id)').get('message').c,

@@ -57,11 +57,12 @@ router.get('/view-character', async (req, res) => {
 })
 
 // user trades API (for user-facing trades view)
-router.get('/trades/:userName', (req, res) => {
+router.get('/trades/:userName', async (req, res) => {
   const userName = req.params.userName.toLowerCase()
   const entry = Object.entries(store.state.inventories).find(([id, u]) => u.userName?.toLowerCase() === userName)
   if (!entry) return res.json({ sent: [], received: [] })
   const [userId] = entry
+  if (trades.expireTrades()) await store.saveTrades()
   const { sent, received } = trades.getTradesForPlayer(userId)
   res.json({ sent, received })
 })

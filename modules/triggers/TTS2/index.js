@@ -9,8 +9,33 @@ const fs = require('fs')
 const CONFIG_PATH = path.join(__dirname, 'config.json')
 const DATA_PATH = path.join(__dirname, 'tts-data.json')
 
-const VOICE_NAMES = { "1": "Sabina", "3": "Raul", "21": "Alvaro", "22": "Elvira", "23": "Ximena", "24": "Dalia", "25": "Jorge" }
-const VOICE_BY_NAME = Object.fromEntries(Object.entries(VOICE_NAMES).map(([k, v]) => [v.toLowerCase(), k]))
+// Voces locales instaladas en TTS\ (adaptador Narrator, sin internet).
+// Las voces online de Edge quedan deshabilitadas porque Microsoft cerro el
+// WebSocket; ver docs/modulos/tts.md.
+const VOICE_NAMES = { "1": "Sabina", "3": "Raul", "2": "Helena", "11": "Jorge", "12": "Alvaro", "13": "Elvira", "24": "Dalia" }
+// Voz exclusiva del bot (Grim). No se ofrece a los usuarios del chat.
+const BOT_ONLY_ALIASES = new Set(['24'])
+// Alias que se muestran en !voz (orden de presentacion).
+const CHAT_VOICE_ALIASES = ['11', '12', '13', '1', '2', '3']
+// Voz por defecto para usuarios sin alias (Sabina).
+const DEFAULT_VOICE_ALIAS = '1'
+// Descripcion EXACTA de la voz en SAPI. Se compara con -eq en PowerShell para
+// no confundir "Microsoft Elvira (Natural)" con "Microsoft Elvira Online (Natural)".
+const VOICE_SAPI_DESCRIPTION = {
+  '1': 'Microsoft Sabina Desktop - Spanish (Mexico)',
+  '3': 'Microsoft Raul - Spanish (Mexico)',
+  '2': 'Microsoft Helena Desktop - Spanish (Spain)',
+  '11': 'Microsoft Jorge (Natural) - Spanish (Mexico)',
+  '12': 'Microsoft Alvaro (Natural) - Spanish (Spain)',
+  '13': 'Microsoft Elvira (Natural) - Spanish (Spain)',
+  '24': 'Microsoft Dalia (Natural) - Spanish (Mexico)'
+}
+// Fallback si una voz falla al hablar (p. ej. la voz se borro del sistema).
+const VOICE_FALLBACK = { '1': '3', '3': '1', '2': '1', '11': '3', '12': '3', '13': '1', '24': '11' }
+const VOICE_BY_NAME = Object.fromEntries(
+  Object.entries(VOICE_NAMES).filter(([k]) => !BOT_ONLY_ALIASES.has(k)).map(([k, v]) => [v.toLowerCase(), k])
+)
+const TTS_TIMEOUT_MS = 180000
 
 let tts2Config
 function loadTTS2Config() {
@@ -24,12 +49,19 @@ let data = {
   userAliases: {}
 }
 
-// Migrate old tts-data.json if exists
+// Migración: alias de las antiguas voces online -> voz local equivalente.
+// 21 Alvaro Online  -> 12 Alvaro (Natural)
+// 22 Elvira Online  -> 13 Elvira (Natural)
+// 23 Ximena Online  -> 11 Jorge (Natural)   (no hay Ximena local)
+// 24 Dalia Online   -> 24 Dalia (Natural)
+// 25 Jorge Online   -> 11 Jorge (Natural)
+const ALIAS_MIGRATION = { '21': '12', '22': '13', '23': '11', '25': '11', '5': '1', '6': '3' }
+
 const OLD_DATA_PATH = path.join(__dirname, '..', 'tts', 'tts-data.json')
 function load() {
   try {
     if (fs.existsSync(DATA_PATH)) {
-      data = { ...data, ...JSON.parse(fs.readFileSync(DATA_PATH, 'utf-8')) }
+      data = { ...data, ...JSON.parse(fs.readFileSync(DATA_PATH, 'utf-8').replace(/^\uFEFF/, '')) }
     } else if (fs.existsSync(OLD_DATA_PATH)) {
       const old = JSON.parse(fs.readFileSync(OLD_DATA_PATH, 'utf-8'))
       data.config = { COMMAND: old.config?.COMMAND || '!sp', MAX_TEXT_LENGTH: old.config?.MAX_TEXT_LENGTH || 600, KICKBONKS_URL: old.config?.KICKBONKS_URL || 'http://192.168.1.127:3030' }
@@ -39,13 +71,25 @@ function load() {
         data.userAliases = {}
         for (const [k, v] of Object.entries(old.userAliases)) {
           const alias = nameToAlias[v.voice?.toLowerCase()]
-          data.userAliases[k] = { username: v.username, voice: alias || '1', updatedAt: v.updatedAt }
+          data.userAliases[k] = { username: v.username, voice: alias || DEFAULT_VOICE_ALIAS, updatedAt: v.updatedAt }
         }
       }
       save()
     }
   } catch (e) { console.error('[TTS2] Error loading data:', e.message) }
   if (data.config && data.config.FORCE_SABINA === undefined) data.config.FORCE_SABINA = false
+  // Repara alias guardados que ya no existen (voces online retiradas).
+  let migrated = false
+  for (const [key, entry] of Object.entries(data.userAliases || {})) {
+    if (!VOICE_NAMES[entry.voice]) {
+      entry.voice = ALIAS_MIGRATION[entry.voice] || DEFAULT_VOICE_ALIAS
+      migrated = true
+    } else if (BOT_ONLY_ALIASES.has(entry.voice) && key !== 'grim') {
+      entry.voice = ALIAS_MIGRATION[entry.voice] || DEFAULT_VOICE_ALIAS
+      migrated = true
+    }
+  }
+  if (migrated) save()
 }
 function save() {
   try { fs.writeFileSync(DATA_PATH, JSON.stringify(data, null, 2), 'utf-8') }
@@ -57,34 +101,29 @@ load()
 function runPS(script, { timeout = 30000 } = {}) {
   return new Promise((resolve, reject) => {
     const encoded = Buffer.from(script, 'utf16le').toString('base64')
-    exec(`powershell -NoProfile -EncodedCommand "${encoded}"`, { encoding: 'utf8', timeout }, (err, stdout) => {
-      if (err) return reject(err)
+    // exec() mata el proceso hijo al vencer el timeout; sin esto una voz
+    // colgada bloqueaba la cola para siempre.
+    exec(`powershell -NoProfile -EncodedCommand "${encoded}"`, { encoding: 'utf8', timeout, windowsHide: true }, (err, stdout) => {
+      if (err) {
+        if (err.killed) return reject(new Error('tiempo de espera agotado (' + timeout + ' ms)'))
+        return reject(err)
+      }
       resolve(stdout ? stdout.trim().split('\r\n').filter(Boolean) : [])
     })
   })
 }
 
-function speakPS(voiceIndex, outputIndex, text) {
-  const vi = voiceIndex ?? 0
-  const oi = outputIndex ?? 0
-  const script = `$v = New-Object -ComObject SAPI.SpVoice
-$voices = $v.GetVoices()
-if ($voices.Count -gt ${vi}) { $v.Voice = $voices.Item(${vi}) }
-$outs = $v.GetAudioOutputs()
-if ($outs.Count -gt ${oi}) { $v.AudioOutput = $outs.Item(${oi}) }
-$v.Speak('${text.replace(/'/g, "''")}')`
-  return runPS(script, { timeout: 120000 })
-}
-
 // Lineas PS que crean $v y seleccionan la voz. Si hay voiceName, la busca por
 // nombre (robusto ante cambios de indices del adapter); si no, usa el indice.
-function voiceSelectLines(voiceIndex, voiceName) {
+function voiceSelectLines(voiceIndex, sapiDescription) {
   const vi = voiceIndex ?? 0
   const lines = [`$v = New-Object -ComObject SAPI.SpVoice`, `$voices = $v.GetVoices()`]
-  if (voiceName) {
-    const pattern = `'*${voiceName}*'`
+  if (sapiDescription) {
+    // Match EXACTO por descripcion: evita coger "X Online (Natural)" cuando la
+    // voz local se llama igual, y viceversa.
+    const pattern = `'${sapiDescription.replace(/'/g, "''")}'`
     lines.push(`$idx = -1`)
-    lines.push(`for ($i = 0; $i -lt $voices.Count; $i++) { if ($voices.Item($i).GetDescription() -like ${pattern}) { $idx = $i; break } }`)
+    lines.push(`for ($i = 0; $i -lt $voices.Count; $i++) { if ($voices.Item($i).GetDescription() -eq ${pattern}) { $idx = $i; break } }`)
     lines.push(`if ($idx -lt 0 -and $voices.Count -gt ${vi}) { $idx = ${vi} }`)
     lines.push(`if ($idx -ge 0) { $v.Voice = $voices.Item($idx) }`)
   } else {
@@ -94,9 +133,10 @@ function voiceSelectLines(voiceIndex, voiceName) {
 }
 
 function voiceNameForAlias(alias) {
-  return VOICE_NAMES[alias] || null
+  return VOICE_SAPI_DESCRIPTION[alias] || null
 }
 
+// "#texto" = segmento lento (rate -3). Se parte igual que antes.
 function parseSegments(text) {
   const parts = text.split(/(\*[^\s*]+)/)
   return parts.filter(Boolean).map(p => {
@@ -105,16 +145,65 @@ function parseSegments(text) {
   })
 }
 
-function speakSegmented(voiceIndex, outputIndex, segments, voiceName) {
+// Marca para cambiar de voz en medio de una frase (voz de Grim femenina /
+// masculina). El bot la inserta como "|v11|" en el texto.
+const VOICE_MARKER_RE = /\|v(\d+)\|/g
+
+function splitByVoiceMarker(text) {
+  const out = []
+  let last = 0
+  VOICE_MARKER_RE.lastIndex = 0
+  let m
+  while ((m = VOICE_MARKER_RE.exec(text))) {
+    if (m.index > last) out.push({ text: text.slice(last, m.index) })
+    out.push({ voice: m[1] })
+    last = m.index + m[0].length
+  }
+  if (last < text.length) out.push({ text: text.slice(last) })
+  return out
+}
+
+// Segmentos finales: [{ text, rate, voice }]. `voice` solo aparece en los
+// segmentos posteriores a un cambio de personaje; el resto usa la voz base.
+function buildSegments(text) {
+  return splitByVoiceMarker(text).flatMap(part => {
+    if (part.voice !== undefined) return [{ voice: part.voice }]
+    return parseSegments(part.text).map(s => ({ ...s, voice: null }))
+  })
+}
+
+function speakSegmented(voiceIndex, outputIndex, segments, voiceName, { dryRun = false } = {}) {
   const oi = outputIndex ?? 0
   let lines = voiceSelectLines(voiceIndex, voiceName)
   lines.push(`$outs = $v.GetAudioOutputs()`)
-  lines.push(`if ($outs.Count -gt ${oi}) { $v.AudioOutput = $outs.Item($oi) }`)
+  lines.push(`$target = $null`)
+  // Priorizar CABLE-A / VoiceMeeter primero (lo que quiere el usuario)
+  lines.push(`for ($i = 0; $i -lt $outs.Count; $i++) { try { $desc = $outs.Item($i).GetDescription(); if ($desc -match 'CABLE-A|CABLE A|VoiceMeeter Input|VoiceMeeter VAIO3|VoiceMeeter AUX Input') { $target = $outs.Item($i); break } } catch {} }`)
+  // Si no encuentra esos, buscar cualquier VoiceMeeter/CABLE
+  lines.push(`if ($target -eq $null) { for ($i = 0; $i -lt $outs.Count; $i++) { try { $desc = $outs.Item($i).GetDescription(); if ($desc -match 'VoiceMeeter|VB-Audio|CABLE') { $target = $outs.Item($i); break } } catch {} } }`)
+  // Si sigue sin encontrar, usar el índice guardado
+  lines.push(`if ($target -eq $null -and $outs.Count -gt ${oi}) { try { $target = $outs.Item(${oi}) } catch {} }`)
+  // Último recurso
+  lines.push(`if ($target -eq $null -and $outs.Count -gt 0) { try { $target = $outs.Item(0) } catch {} }`)
+  lines.push(`if ($target -ne $null) { try { $v.AudioOutput = $target } catch {} }`)
   for (const seg of segments) {
+    if (seg.voice) {
+      // Cambio de personaje: el bot cambia $v.Voice sin reiniciar el proceso.
+      const desc = voiceNameForAlias(seg.voice)
+      if (desc) {
+        const pattern = `'${desc.replace(/'/g, "''")}'`
+        lines.push(`$vi2 = -1`)
+        lines.push(`for ($i = 0; $i -lt $voices.Count; $i++) { if ($voices.Item($i).GetDescription() -eq ${pattern}) { $vi2 = $i; break } }`)
+        lines.push(`if ($vi2 -ge 0) { $v.Voice = $voices.Item($vi2) }`)
+      }
+      continue
+    }
+    if (!seg.text) continue
     lines.push(`$v.Rate = ${seg.rate}`)
     lines.push(`$v.Speak('${seg.text.replace(/'/g, "''")}')`)
   }
-  return runPS(lines.join('\n'), { timeout: 120000 })
+  if (dryRun) return lines.join('\n')
+  return runPS(lines.join('\n'), { timeout: TTS_TIMEOUT_MS })
 }
 
 // ─── Queue ─────────────────────────────────────────────────
@@ -145,9 +234,13 @@ function resolve(key, map) {
 function resolveOutput(item) {
   if (!item.explicitOutput && item.origin && tts2Config.originOutputs) {
     const alias = tts2Config.originOutputs[item.origin]
-    if (alias !== undefined) return resolve(String(alias), tts2Config.outputAliases)
+    if (alias !== undefined) {
+      const resolved = resolve(String(alias), tts2Config.outputAliases)
+      if (Number.isInteger(resolved) && resolved >= 0) return resolved
+    }
   }
-  return item.outputIndex
+  if (Number.isInteger(item.outputIndex) && item.outputIndex >= 0) return item.outputIndex
+  return 0
 }
 
 function enqueue(text, voiceIndex, outputIndex, origin, explicitOutput, voiceAlias) {
@@ -171,7 +264,17 @@ async function processQueue() {
   broadcastQueue()
   eventBus.emit('tts2:speak:start', { origin: item.origin, voiceAlias: item.voiceAlias, text: item.text })
   try {
-    await speakSegmented(item.voiceIndex, resolveOutput(item), parseSegments(item.text), voiceNameForAlias(item.voiceAlias))
+    try {
+      await speakSegmented(item.voiceIndex, resolveOutput(item), buildSegments(item.text), voiceNameForAlias(item.voiceAlias))
+    } catch (e) {
+      // Fallback: si la voz falla (borrada, motor caido...) se reintenta con
+      // otra voz local para no perder el mensaje.
+      const fb = VOICE_FALLBACK[item.voiceAlias]
+      if (!fb) throw e
+      console.error(`[TTS2] Voz ${VOICE_NAMES[item.voiceAlias] || item.voiceAlias} fallo (${e.message}); reintentando con ${VOICE_NAMES[fb] || fb}`)
+      sse.broadcast({ _source: 'tts', type: 'tts:log', logType: 'error', message: `Voz ${VOICE_NAMES[item.voiceAlias] || item.voiceAlias} no disponible, usando ${VOICE_NAMES[fb] || fb}`, ts: Date.now() })
+      await speakSegmented(resolve(fb, tts2Config.voiceAliases), resolveOutput(item), buildSegments(item.text), voiceNameForAlias(fb))
+    }
   } catch (e) {
     console.error('[TTS2] Error speaking:', e.message)
   }
@@ -239,7 +342,10 @@ function handleChatMessage(evt) {
   if (cmd === '!bonks') { triggerBonk(true, user); return }
 
   if (cmd === '!voz') {
-    const list = Object.entries(VOICE_NAMES).filter(([k]) => k !== '24').map(([,v]) => v).join(', ')
+    const list = CHAT_VOICE_ALIASES
+      .filter(k => VOICE_NAMES[k] && !BOT_ONLY_ALIASES.has(k))
+      .map(k => `${VOICE_NAMES[k]} (!${VOICE_NAMES[k].toLowerCase()})`)
+      .join(', ')
     chat.sendAsBot(`✨ Voces disponibles: ${list}`).catch(() => {})
     return
   }
@@ -247,8 +353,8 @@ function handleChatMessage(evt) {
   if (message.startsWith('!') && !cmd.startsWith(COMMAND)) {
     const key = message.slice(1).trim().toLowerCase()
     const alias = VOICE_BY_NAME[key]
-    // ponytail: Dalia (24) is reserved for AI bot only
-    if (alias && alias !== '24') {
+    // Dalia (24) es exclusiva del bot: no se puede asignar desde el chat.
+    if (alias && !BOT_ONLY_ALIASES.has(alias)) {
       setUserAlias(user, alias)
       sse.broadcast({ _source: 'tts', type: 'tts:log', logType: 'system', message: `@${user} asignó voz "${VOICE_NAMES[alias]}"`, ts: Date.now() })
     }
@@ -272,10 +378,10 @@ function handleChatMessage(evt) {
 
   if (!finalAlias) {
     const pa = getUserAlias(user)
-    if (pa) finalAlias = pa.voice
+    if (pa && VOICE_NAMES[pa.voice] && !BOT_ONLY_ALIASES.has(pa.voice)) finalAlias = pa.voice
   }
 
-  if (!finalAlias) finalAlias = '1'
+  if (!finalAlias) finalAlias = DEFAULT_VOICE_ALIAS
 
   if (!textToSpeak.length) return
 
@@ -289,7 +395,10 @@ function handleChatMessage(evt) {
     textToSpeak = textToSpeak.slice(0, maxLen) + '...'
   }
 
-  const clean = textToSpeak.replace(/\[emote:\d+:[^\]]+\]/g, '').trim()
+  const clean = textToSpeak
+    .replace(/\[emote:\d+:[^\]]+\]/g, '')
+    .replace(VOICE_MARKER_RE, '')   // el chat no puede cambiar la voz del bot
+    .trim()
   if (clean.length) {
     const vi = resolve(finalAlias, tts2Config.voiceAliases)
     sse.broadcast({ _source: 'tts', type: 'tts:log', logType: 'chat_tts', message: `@${user}: ${clean}`, ts: Date.now() })
@@ -300,10 +409,11 @@ function handleChatMessage(evt) {
 // ─── Listen for tts2:speak events (from vtuber-ai, etc.) ──
 eventBus.on('tts2:speak', ({ text, voice, origin }) => {
   if (!botActive || !text) return
-  const vi = resolve(voice || '1', tts2Config.voiceAliases)
+  const voiceAlias = String(voice || '24')
+  const vi = resolve(voiceAlias, tts2Config.voiceAliases)
   // No forzamos salida: dejamos que resolveOutput() aplique originOutputs según el
   // origen (chat, bot, ...) para que cada uno respete su dispositivo configurado.
-  enqueue(text, vi, 0, origin || 'bot', false, voice || '1')
+  enqueue(text, vi, 0, origin || 'bot', false, voiceAlias)
 })
 
 eventBus.on('chat.message.sent', handleChatMessage)
@@ -337,6 +447,27 @@ async function handleGetOutputs(req, res) {
   } catch (e) { res.status(500).json({ error: e.message }) }
 }
 
+// Comprueba que cada voz configurada existe realmente en SAPI (por nombre
+// exacto). No habla: solo enumera, para que sea rapido y no ensucie la cola.
+async function handleVoiceHealth(req, res) {
+  try {
+    const raw = await runPS(`$v = New-Object -ComObject SAPI.SpVoice; $vs = $v.GetVoices(); for ($i = 0; $i -lt $vs.Count; $i++) { $vs.Item($i).GetDescription() }`)
+    const installed = raw.map(s => s.trim())
+    const voices = Object.entries(VOICE_NAMES).map(([alias, name]) => {
+      const desc = VOICE_SAPI_DESCRIPTION[alias] || null
+      const ok = desc ? installed.includes(desc) : false
+      return { alias, name, description: desc, ok, botOnly: BOT_ONLY_ALIASES.has(alias), fallback: VOICE_FALLBACK[alias] ? VOICE_NAMES[VOICE_FALLBACK[alias]] : null }
+    })
+    res.json({
+      ok: voices.every(v => v.ok),
+      chatVoices: CHAT_VOICE_ALIASES,
+      defaultVoice: DEFAULT_VOICE_ALIAS,
+      voices,
+      installed
+    })
+  } catch (e) { res.status(500).json({ error: e.message }) }
+}
+
 function handleGetConfig(req, res) {
   res.json({
     config: {
@@ -347,7 +478,11 @@ function handleGetConfig(req, res) {
       voiceAliases: tts2Config.voiceAliases,
       outputAliases: tts2Config.outputAliases,
       originOutputs: tts2Config.originOutputs,
-      VOICE_NAMES
+      VOICE_NAMES,
+      VOICE_SAPI_DESCRIPTION,
+      chatVoiceAliases: CHAT_VOICE_ALIASES,
+      defaultVoiceAlias: DEFAULT_VOICE_ALIAS,
+      botOnlyAliases: [...BOT_ONLY_ALIASES]
     },
     bannedWords: data.bannedWords
   })
@@ -399,24 +534,33 @@ function handleGetStatus(req, res) {
 async function handleSpeakNow(req, res) {
   const { text, voice, output, origin } = req.body
   if (!text) return res.status(400).json({ error: 'text required' })
-  let vi = resolve(voice ?? '1', tts2Config.voiceAliases)
+  const alias = String(voice ?? DEFAULT_VOICE_ALIAS)
+  let vi = resolve(alias, tts2Config.voiceAliases)
   // Si no se especifica `output`, respetamos originOutputs según el origen.
   const hasOutput = output !== undefined
-  const oi = hasOutput ? resolve(output, tts2Config.outputAliases) : resolveOutput({ explicitOutput: false, origin, outputIndex: 0 })
-  let voiceName = voiceNameForAlias(voice)
+  let oi = hasOutput ? resolve(output, tts2Config.outputAliases) : resolveOutput({ explicitOutput: false, origin, outputIndex: 0 })
+  if (!Number.isInteger(oi) || oi < 0) oi = 0
+  let voiceKey = alias
   // Respaldo: si está activo, todo usa Sabina
-  if (data.config.FORCE_SABINA) { vi = resolve('1', tts2Config.voiceAliases); voiceName = VOICE_NAMES['1'] }
-  speakSegmented(vi, oi, parseSegments(text), voiceName).catch(e => console.error('[TTS2] speak-now error:', e.message))
+  if (data.config.FORCE_SABINA) { voiceKey = '1'; vi = resolve('1', tts2Config.voiceAliases) }
+  speakSegmented(vi, oi, buildSegments(text), voiceNameForAlias(voiceKey))
+    .catch(e => console.error('[TTS2] speak-now error:', e.message))
   res.json({ ok: true })
 }
 
 async function handleSpeakQueue(req, res) {
   const { text, voice, output, origin } = req.body
   if (!text) return res.status(400).json({ error: 'text required' })
-  const vi = resolve(voice ?? '1', tts2Config.voiceAliases)
+  const alias = String(voice ?? DEFAULT_VOICE_ALIAS)
+  const vi = resolve(alias, tts2Config.voiceAliases)
   const hasOutput = output !== undefined
   const oi = hasOutput ? resolve(output, tts2Config.outputAliases) : 0
-  const id = enqueue(text, vi, oi, origin || 'chat', hasOutput, voice || '1')
+  // Usuarios del chat: nunca Dalia (voz exclusiva del bot), aunque la pidan.
+  if (origin !== 'bot' && BOT_ONLY_ALIASES.has(alias)) {
+    const id = enqueue(text, resolve(DEFAULT_VOICE_ALIAS, tts2Config.voiceAliases), oi, origin || 'chat', hasOutput, DEFAULT_VOICE_ALIAS)
+    return res.json({ id, voiceDowngraded: DEFAULT_VOICE_ALIAS })
+  }
+  const id = enqueue(text, vi, oi, origin || 'chat', hasOutput, alias)
   res.json({ id })
 }
 
@@ -459,10 +603,22 @@ module.exports = {
   handleGetConfig, handleSaveConfig,
   handleGetUserAliases, handleDeleteUserAlias,
   handleToggleBot, handleGetStatus,
-  handleGetVoices, handleGetOutputs,
+  handleGetVoices, handleGetOutputs, handleVoiceHealth,
   handleSpeakNow, handleSpeakQueue,
   handleGetQueue, handleClearQueue,
   handleGetSpeakerStatus,
   handleSSE,
-  enqueue, resolve
+  enqueue, resolve,
+  // Diagnostico: deja ver que voz y que script PowerShell generaria el backend
+  // sin reproducir audio (util para "Grim suena con otra voz").
+  _debug: {
+    voiceNames: VOICE_NAMES,
+    sapiDescription: VOICE_SAPI_DESCRIPTION,
+    botOnly: [...BOT_ONLY_ALIASES],
+    fallback: VOICE_FALLBACK,
+    chatVoiceAliases: CHAT_VOICE_ALIASES,
+    defaultVoice: DEFAULT_VOICE_ALIAS,
+    buildSegments,
+    buildScript: (text, alias) => speakSegmented(resolve(alias, tts2Config.voiceAliases), 0, buildSegments(text), voiceNameForAlias(alias), { dryRun: true })
+  }
 }
