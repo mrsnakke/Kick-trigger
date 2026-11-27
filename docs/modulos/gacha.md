@@ -21,7 +21,8 @@ GACHA/
 │   ├── gacha/engine.js   # Motor de gacha (pulls, pity, probabilidades)
 │   ├── gacha/inventory.js# Gestión de inventarios
 │   ├── trades/manager.js # Intercambios y regalos (swap/gift)
-│   └── events/commands.js# Handlers de comandos del chat
+│   ├── events/commands.js# Handlers de comandos del chat
+│   └── events/seasonal.js# Eventos de temporada (recompensa única + ventana)
 │
 ├── routes/
 │   ├── overlay.js        # Endpoints para overlays (view.html)
@@ -41,6 +42,8 @@ GACHA/
 - Banners **standard** y **seasonal**.
 - Inventario por usuario (persistencia JSON).
 - Llaves diarias (`!daily`).
+- **Eventos de temporada** con recompensa única por usuario y fechas configurables
+  desde el dashboard (ver [gacha-eventos.md](gacha-eventos.md)).
 - **Trades** de 5★ entre usuarios: intercambio real (ambas cartas) o regalo (una carta),
   con aceptación explícita del receptor y expiración a las 24 h.
 - Overlays OBS vía WebSocket (`/ws/gacha`).
@@ -52,6 +55,7 @@ GACHA/
 | Comando | Descripción | Permiso |
 |---|---|---|
 | `!daily` | 10 llaves diarias | User |
+| `!<evento>` | Evento de temporada (ej: `!calabaza`): llaves únicas por usuario en su ventana. Se define en el dashboard → Gacha → Eventos | User |
 | `!pull` / `!single` / `!tirada` | 1 pull = 1 llave | User |
 | `!multi` / `!x10` | 10 pulls = 10 llaves | User |
 | `!inventario` / `!inventory` / `!inv` | Inventario en chat | User |

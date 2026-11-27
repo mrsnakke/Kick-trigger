@@ -5,6 +5,7 @@ const path = require('path')
 const wsPush = require('./lib/ws-push')
 const store = require('./modules/data/store')
 const trades = require('./modules/trades/manager')
+const seasonal = require('./modules/events/seasonal')
 const sse = require('../../sse')
 
 const router = Router()
@@ -50,7 +51,18 @@ router.get('/api/stats', (req, res) => {
 
 // ─── API: commands list ───
 router.get('/api/commands', (req, res) => {
+  const seasonalCommands = (store.state.seasonalEvents.events || []).map(ev => {
+    const labels = seasonal.STATUS_LABELS
+    const names = [`!${ev.command}`, ...(ev.aliases || []).map(a => `!${a}`)].join(' / ')
+    return {
+      cmd: names,
+      desc: `${ev.name}: ${ev.keys} llaves (1 vez por usuario) · ${labels[seasonal.getStatus(ev)] || ''}`,
+      perm: 'user',
+      mod: 'gacha',
+    }
+  })
   res.json([
+    ...seasonalCommands,
     { cmd: '!daily', desc: 'Reclama 10 llaves diarias', perm: 'user', mod: 'gacha' },
     { cmd: '!pull / !single / !tirada', desc: 'Gasta 1 llave para tirar un personaje', perm: 'user', mod: 'gacha' },
     { cmd: '!multi / !x10', desc: 'Gasta 10 llaves para 10 tiradas', perm: 'user', mod: 'gacha' },

@@ -18,7 +18,7 @@ const os = require('os')
     'EVENT-ACTIONS': '\x1b[35m', 'FIGHT': '\x1b[31m',   'GrimMemory': '\x1b[35m',
     'Store': '\x1b[33m',      'WEBHOOK': '\x1b[36m',    'SSE': '\x1b[90m',
     'SUB': '\x1b[32m',        'YOUTUBE': '\x1b[31m',    'TWITCH': '\x1b[35m',
-    'PLATFORMS': '\x1b[36m',
+    'PLATFORMS': '\x1b[36m', 'DIVERSION': '\x1b[32m',
   }
   const RST = '\x1b[0m'
   const re = /\[([A-Za-z0-9_-]+)\]/
@@ -56,6 +56,7 @@ const music = require('./modules/triggers/Music')
 const chatbot = require('./modules/triggers/chatbot')
 const strinova = require('./modules/triggers/strinova-app')
 const fighting = require('./modules/triggers/fighting')
+const diversion = require('./modules/triggers/diversion')
 const sevenTv = require('./modules/7tv')
 const profile = require('./modules/profile')
 const chatwidgetConfig = require('./modules/chatwidget-config')
@@ -259,6 +260,10 @@ app.use('/strinova', strinova.router)
 
 // -- Fighting Chat --
 app.use('/fighting', fighting.router)
+
+// -- Diversión (!memide y compañía) --
+app.use('/diversion', diversion.router)
+diversion.init()
 
 // -- Shutdown --
 app.post('/api/shutdown', (_req, res) => {

@@ -38,12 +38,14 @@ Diseñada para que un desarrollador nuevo pueda ponerse al día en poco tiempo.
 - [VTuber AI — IA conversacional + VTube Studio (+ iA Vision)](modulos/vtuber-ai.md)
 - [Voice Chat — voz privada → Grim → TTS](modulos/voice-chat.md)
 - [GACHA — sistema de gacha](modulos/gacha.md)
+- [GACHA — eventos de temporada (`!calabaza`, Navidad...)](modulos/gacha-eventos.md)
 - [OBS Actions — control de OBS](modulos/obs-actions.md)
 - [Music — control de reproductor YouTube](modulos/music.md)
 - [Chatbot — comandos personalizados + timers](modulos/chatbot.md)
 - [Strinova — ruleta + overlay OBS](modulos/strinova.md)
 - [Fighting Chat — peleas 1v1 en overlay](modulos/fighting.md)
 - [Event Actions — primer mensaje + miniprompts](modulos/event-actions.md)
+- [Diversión — `!memide` con chistes de Grim](modulos/diversion.md)
 
 ### Módulos complementarios
 - [Chat Widget — overlay de chat para OBS](modulos/chatwidget.md)

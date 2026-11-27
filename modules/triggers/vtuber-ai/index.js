@@ -201,7 +201,7 @@ function actionContext(role) {
   return '\n\nACCIONES DE MÚSICA: esta persona no puede controlar la música del stream. Si lo pide, dile en personaje que necesita permiso del streamer o de un mod.';
 }
 
-function getSystemPrompt(message, username, dynamicContext, role) {
+function getSystemPrompt(message, username, dynamicContext, role, freshContext) {
   const base = renderPrompt(loadSystemPrompt(), username);
   const custom = renderPrompt(cfg.SYSTEM_PROMPT_CUSTOM || '', username);
   const vts = cfg.VTS_PROMPT || '';
@@ -221,7 +221,7 @@ function getSystemPrompt(message, username, dynamicContext, role) {
   }
 
   let moodContext = '';
-  if (cfg.MOOD_ENABLED && moodSystem) {
+  if (!freshContext && cfg.MOOD_ENABLED && moodSystem) {
     moodContext = moodSystem.getMoodContext(username);
   }
 
@@ -766,6 +766,46 @@ function init() {
   emitStatus();
 }
 
+// Chiste corto de Grim para módulos de diversión (ej: !memide).
+// No pasa por historial, memoria ni TTS: es un texto suelto de una o dos frases.
+// Devuelve string vacío si la IA no está disponible para que el módulo use su fallback.
+async function generateJoke(context, { maxChars = 150, userName = null, userId = null } = {}) {
+  if (!deepseek) return '';
+  const prompt = [
+    `Eres ${cfg.VTUBER_NAME}, una VTuber con actitud pícara, irónica y carismática.`,
+    `Te piden UNA broma corta (máximo ${maxChars} caracteres) para el chat, en español rioplatense.`,
+    'Reglas:',
+    '- Búrlate de forma juguetona y cariñosa de la persona, nunca insultos reales, nunca acoso.',
+    '- SFW: nada sexual explícito, sin groserías fuertes.',
+    '- No expliques la broma, no la anuncies, no uses comillas ni emojis de más.',
+    '- No rompas el personaje ni menciones ser una IA o un modelo.',
+    '- Una sola frase o dos cortas como máximo.',
+    userName ? `La persona se llama ${userName}; podés nombrarla.` : '',
+  ].filter(Boolean).join('\n');
+  const messages = [
+    { role: 'system', content: prompt },
+    { role: 'user', content: context },
+  ];
+  try {
+    const res = await deepseek.complete({
+      messages,
+      temperature: 1.2,
+      maxTokens: 160,
+      noTools: true,
+      userName,
+      userId,
+      language: 'es',
+    });
+    const text = String(res?.text || res?.reply || res?.content || '').trim();
+    if (!text) return '';
+    const cleaned = limitReply(text, maxChars).replace(/^["'“”«»\s]+|["'“”«»\s]+$/g, '');
+    return cleaned;
+  } catch (e) {
+    console.warn('[VTUBER-AI] generateJoke falló:', e.message);
+    return '';
+  }
+}
+
 async function sendChatMessage(content) {
   try {
     const data = await chat.sendAsBot(content);
@@ -778,12 +818,15 @@ async function sendChatMessage(content) {
   }
 }
 
-async function processMessage(username, content, skipLog, extraContext, skipChat, skipTts, initialRole) {
+async function processMessage(username, content, skipLog, extraContext, skipChat, skipTts, initialRole, options) {
   if (!deepseek) return { error: 'No inicializado' };
 
   console.log('[VTUBER-AI] ' + username + ': ' + content);
   // La memoria usa el username normalizado para que "Aimikaih" y "aimikaih" compartan historial.
   const memoryUser = (username || 'anon').toLowerCase();
+  // Eventos puntuales (ej. primer mensaje) pueden pedir contexto limpio: sin
+  // historial, perfil, recuerdos ni ánimo previo. La personalidad sigue intacta.
+  const freshContext = !!(options && options.freshContext === true);
   let role = actions.normalizeRole(initialRole || 'viewer');
 
   let history = [];
@@ -795,7 +838,7 @@ async function processMessage(username, content, skipLog, extraContext, skipChat
   let profile = null;
   let language = 'es';
 
-  if (cfg.MEMORY_ENABLED && memory) {
+  if (cfg.MEMORY_ENABLED && memory && !freshContext) {
     const smart = memory.getSmartContext(memoryUser, content, cfg.MAX_HISTORY_TURNS);
     history = smart.recentHistory.map(e => ({
       role: e.role,
@@ -854,7 +897,7 @@ async function processMessage(username, content, skipLog, extraContext, skipChat
     userContent += GAME_TAG;
   }
 
-  if (cfg.MOOD_ENABLED && moodSystem) {
+  if (cfg.MOOD_ENABLED && moodSystem && !freshContext) {
     moodSystem.processMessageContent(content, memoryUser);
   }
 
@@ -867,7 +910,7 @@ async function processMessage(username, content, skipLog, extraContext, skipChat
     summaryContext +
     (extraContext ? '\n\nContexto adicional: ' + extraContext : '');
 
-  const systemPrompt = getSystemPrompt(content, username, dynamicContext, role);
+  const systemPrompt = getSystemPrompt(content, username, dynamicContext, role, freshContext);
   const maxReply = replyCharLimit(content);
   const useTools = shouldUseTools(content);
 
@@ -1618,7 +1661,7 @@ function shutdown() {
 init();
 
 module.exports = {
-  processMessage, isHeld, shutdown,
+  processMessage, isHeld, shutdown, generateJoke,
   handleGetStatus, handleGetConfig, handleSaveConfig, handleTest,
   handleVTSConnect, handleVTSDisconnect, handleVTSStatus,
   handleVTSExpression, handleVTSHotkey,

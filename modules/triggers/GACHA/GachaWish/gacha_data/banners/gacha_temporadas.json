@@ -20,7 +20,7 @@
         {
           "name": "Zero Two",
           "rarity": "5_star",
-          "stock": 3
+          "stock": 1
         },
         {
           "name": "Hatsune Miku",
@@ -30,7 +30,7 @@
         {
           "name": "Yuna (IA)",
           "rarity": "5_star",
-          "stock": 3
+          "stock": 1
         },
         {
           "name": "Marin Kitagawa",
@@ -40,7 +40,7 @@
         {
           "name": "Meredith",
           "rarity": "5_star",
-          "stock": 3
+          "stock": 2
         },
         {
           "name": "Frieren",
@@ -55,7 +55,7 @@
         {
           "name": "Chisa",
           "rarity": "5_star",
-          "stock": 1
+          "stock": 0
         },
         {
           "name": "Astolfo",
@@ -70,12 +70,12 @@
         {
           "name": "Musashi",
           "rarity": "5_star",
-          "stock": 2
+          "stock": 1
         },
         {
           "name": "kanami",
           "rarity": "5_star",
-          "stock": 3
+          "stock": 1
         },
         {
           "name": "Fern",
@@ -95,12 +95,12 @@
         {
           "name": "Elegg",
           "rarity": "5_star",
-          "stock": 2
+          "stock": 1
         },
         {
           "name": "Saber",
           "rarity": "5_star",
-          "stock": 4
+          "stock": 3
         },
         {
           "name": "Mai Sakurajima",
@@ -173,7 +173,7 @@
         {
           "name": "Eris Greyrat",
           "rarity": "5_star",
-          "stock": 3
+          "stock": 1
         }
       ]
     },
@@ -187,12 +187,12 @@
         {
           "name": "YaniNeko",
           "rarity": "5_star",
-          "stock": 5
+          "stock": 3
         },
         {
           "name": "Hahari Hanazono",
           "rarity": "5_star",
-          "stock": 3
+          "stock": 2
         },
         {
           "name": "Reze",
@@ -212,7 +212,7 @@
         {
           "name": "Remielle",
           "rarity": "5_star",
-          "stock": 5
+          "stock": 3
         }
       ]
     }

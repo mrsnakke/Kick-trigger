@@ -18,6 +18,7 @@ const state = {
   standardBanner: {},
   seasonalBanner: {},
   seasonData: { seasons: [] },
+  seasonalEvents: { events: [] }, // eventos con recompensa única y ventana de fechas (Halloween, Navidad, ...)
   inventories: {},   // userId -> { userName, '3_star':[], '4_star':[], '5_star':[], total_pulls, keys, pity: { '4_star':0, '5_star':0 } }
   trades: {},        // tradeId -> trade
   tradeHistory: [],
@@ -66,6 +67,8 @@ async function init() {
   state.pityData = await loadJson(p('pity_data.json'))
   state.standardBanner = await loadJson(path.join(BANNERS, 'standard_banner.json'))
   state.seasonData = await loadJson(path.join(BANNERS, 'gacha_temporadas.json'), { seasons: [] })
+  state.seasonalEvents = await loadJson(p('seasonal_events.json'), { events: [] })
+  if (!Array.isArray(state.seasonalEvents.events)) state.seasonalEvents.events = []
 
   // migration: from old seasonal_characters.json / seasonal_banner.json to gacha_temporadas.json
   if (!state.seasonData.seasons || state.seasonData.seasons.length === 0) {
@@ -235,6 +238,7 @@ async function saveInventories() { await persist('user_inventory.json', state.in
 async function saveTrades()       { await persist('trades.json', state.trades) }
 async function saveTradeHistory() { await persist('trade_history.json', state.tradeHistory) }
 async function saveGachaConfig()  { await fs.writeFile(WP('gacha_config.json'), JSON.stringify(state.gachaConfig, null, 2)) }
+async function saveSeasonalEvents() { await persist('seasonal_events.json', state.seasonalEvents) }
 async function saveSeasonData() {
   await persist('gacha_data/banners/gacha_temporadas.json', state.seasonData)
   // rebuild stockMap from seasons
@@ -361,6 +365,7 @@ module.exports = {
   saveTrades,
   saveTradeHistory,
   saveGachaConfig,
+  saveSeasonalEvents,
   saveSeasonData,
   getOrCreateSeason,
   getAllSeasonalCharacters,

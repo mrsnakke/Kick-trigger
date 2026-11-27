@@ -19,7 +19,7 @@ Escucha eventos del bus y llama a `vtuber-ai.processMessage()` con contexto:
 
 | Evento | Acción |
 |---|---|
-| `chat.message.sent` | Si es el **primer mensaje** del usuario, lo envía a la IA con prefijo `PRIMER MENSAJE DEL DIA DE @user: msg`. Si parece promoción/bot, alerta a `@MrsnakeVT`. |
+| `chat.message.sent` | Si es el **primer mensaje** del usuario, lo envía a la IA con el miniprompt `channel.chatter.first` y **contexto limpio** (sin historial ni ánimo previo) para que no responda con groserías. Si parece promoción/bot, alerta a `@MrsnakeVT`. |
 | `channel.followed` | Envía el miniprompt de nuevo seguidor |
 | `channel.subscription.new` | Miniprompt de nueva suscripción |
 | `channel.subscription.renewal` | Miniprompt de renovación |
@@ -34,6 +34,10 @@ Escucha eventos del bus y llama a `vtuber-ai.processMessage()` con contexto:
 - Si el primer mensaje empieza con `!grim` → se agrega a chatters pero **NO** se llama a
   la IA (lo maneja `vtuber-ai` directamente), evitando doble respuesta.
 - Ignora bots conocidos: `botrix`, `GrimVTbot`, `mersnakevt` (case insensitive).
+- La respuesta usa `freshContext: true`: la IA conserva su personalidad, pero **no ve**
+  historial, perfil, lore, recuerdos ni estado de ánimo previos de ese usuario. El
+  miniprompt pide un tono amable, sin confianzas asumidas ni sarcasmo hiriente, para que
+  una charla anterior no provoque una respuesta grosera.
 
 ### Detección de bots de promoción
 

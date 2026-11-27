@@ -16,6 +16,7 @@ yarn-error.log*
 bot_tokens.json
 tokens.json
 modules/triggers/vtuber-ai/vtuber-data.json
+modules/triggers/diversion/diversion-data.json
 modules/triggers/event-actions/chatters.json
 logs/vtuber-ai/
 modules/triggers/VOz/venv/

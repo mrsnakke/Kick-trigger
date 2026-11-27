@@ -99,6 +99,8 @@ de los **módulos** son routers montados bajo su sub-path.
 | `/admin/seasons/:id/mass-stock` | PUT | Stock masivo |
 | `/admin/seasons/:id/add-character` | POST | Añadir personaje |
 | `/admin/seasons/:id/remove-character/:name` | DELETE | Quitar personaje |
+| `/admin/seasonal-events` | GET | Eventos de temporada (comando, fechas, horas, recompensa, mensajes, estado) |
+| `/admin/seasonal-events` | PUT | Guardar eventos de temporada `{ events: [...] }` |
 | `/admin/user-keys` | GET | Llaves de usuarios |
 | `/admin/user-keys/add` | POST | Añadir llaves |
 | `/admin/user-keys/add-all` | POST | Añadir llaves a todos |

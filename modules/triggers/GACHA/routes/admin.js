@@ -3,6 +3,7 @@ const path = require('path')
 const multer = require('multer')
 const store = require('../modules/data/store')
 const trades = require('../modules/trades/manager')
+const seasonal = require('../modules/events/seasonal')
 const router = Router()
 const upload = multer({ storage: multer.memoryStorage() })
 
@@ -264,6 +265,42 @@ router.delete('/seasons/:id/remove-character/:name', async (req, res) => {
   if (season.characters.length === len) return res.status(404).json({ error: 'Character not in this season' })
   await store.saveSeasonData()
   res.json({ message: `'${name}' quitado de ${season.label}` })
+})
+
+// ─── seasonal events ───
+// Eventos con recompensa única por usuario (Halloween, Navidad, ...). El admin
+// puede cambiar comando, fechas, horas, recompensa y textos sin tocar código.
+
+function eventWithMeta(ev) {
+  const endAt = seasonal.getEndAt(ev)
+  const startAt = seasonal.getStartAt(ev)
+  return {
+    ...ev,
+    status: seasonal.getStatus(ev),
+    startAt: isNaN(startAt.getTime()) ? ev.startAt : startAt.toISOString(),
+    endAt: isNaN(endAt.getTime()) ? null : endAt.toISOString(),
+  }
+}
+
+router.get('/seasonal-events', (req, res) => {
+  res.json({
+    events: (store.state.seasonalEvents.events || []).map(eventWithMeta),
+    defaults: seasonal.DEFAULT_MESSAGES,
+    statusLabels: seasonal.STATUS_LABELS,
+  })
+})
+
+router.put('/seasonal-events', async (req, res) => {
+  const events = req.body?.events
+  const error = seasonal.validateEvents(events)
+  if (error) return res.status(400).json({ error })
+  store.state.seasonalEvents.events = events.map(seasonal.normalizeEvent)
+  await store.saveSeasonalEvents()
+  console.log('[ADMIN] Seasonal events updated:', store.state.seasonalEvents.events.map(e => e.id).join(', ') || '(none)')
+  res.json({
+    message: 'Eventos actualizados.',
+    events: store.state.seasonalEvents.events.map(eventWithMeta),
+  })
 })
 
 // ─── user keys ───

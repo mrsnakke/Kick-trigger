@@ -4,6 +4,7 @@ const store = require('../data/store')
 const engine = require('../gacha/engine')
 const inventory = require('../gacha/inventory')
 const trades = require('../trades/manager')
+const seasonal = require('./seasonal')
 const { sendAsBot } = require('../../../../../modules/chat')
 const wsPush = require('../../lib/ws-push')
 const broadcast = (...args) => wsPush.broadcast(...args)
@@ -122,6 +123,46 @@ async function reply(msg) {
   try { await sendAsBot(msg) } catch (e) { console.error('[CMDS] Failed to send chat message:', e.message) }
 }
 
+// ─── eventos de temporada (Halloween, Navidad, ...) ───
+// La config se edita desde el dashboard (Gacha → Eventos) y vive en
+// GachaWish/seasonal_events.json. El reclamo se guarda en el inventario del usuario.
+async function handleSeasonalEvent(ev, userId, userName) {
+  const status = seasonal.getStatus(ev)
+  const endAt = seasonal.getEndAt(ev)
+  const vars = {
+    user: userName,
+    keys: ev.keys,
+    name: ev.name,
+    emoji: ev.emoji,
+    end: isNaN(endAt.getTime()) ? '' : endAt.toLocaleString('es-AR'),
+  }
+  const message = (key) => seasonal.renderMessage(
+    ev.messages?.[key] || seasonal.DEFAULT_MESSAGES[key],
+    vars
+  )
+
+  if (status === 'disabled') { reply(message('disabled')); return }
+  if (status === 'scheduled') { reply(message('notStarted')); return }
+  if (status === 'ended') { reply(message('ended')); return }
+  if (status === 'invalid') { reply(`@${userName} el evento está mal configurado. Avisá a un mod.`); return }
+
+  const u = store.getUser(userId)
+  u.eventClaims = u.eventClaims || {}
+  if (u.eventClaims[ev.id]) { reply(message('already')); return }
+
+  // Marcar antes del await para que dos mensajes duplicados no den llaves dos veces.
+  u.eventClaims[ev.id] = new Date().toISOString()
+  try {
+    await inventory.addKeys(userId, ev.keys, userName)
+    reply(message('claimed'))
+  } catch (e) {
+    delete u.eventClaims[ev.id]
+    await store.saveInventories().catch(() => {})
+    console.error('[CMDS] Event reward error:', e.message)
+    reply(`@${userName} no pude entregar la recompensa. Probá de nuevo.`)
+  }
+}
+
 // ─── trades: helpers de chat ───
 
 function findUserByName(name) {
@@ -207,6 +248,14 @@ bus.on('chat.message.sent', async (data) => {
   const { cmd, args, lowerArgs } = parsed
 
   try {
+    // Eventos de temporada: si el comando coincide con uno configurado, se
+    // maneja antes del switch para no tener que tocar el core del gacha.
+    const seasonalEvent = seasonal.findEvent(store.state.seasonalEvents.events, cmd)
+    if (seasonalEvent) {
+      await handleSeasonalEvent(seasonalEvent, userId, userName)
+      return
+    }
+
     switch (cmd) {
       case 'daily': {
         if (!dailyKey(userId)) { reply(`@${userName} ya reclamaste tus llaves hoy!`); return }
@@ -419,7 +468,10 @@ case 'multi':
       }
 
       case 'gachahelp': {
-        reply(`@${userName} 🎴 GACHA: !daily ｜ !pull / !multi ｜ !inventario ｜ !lista ｜ !top ｜ !pj <carta> ｜ !Sinv ｜ !trades`)
+        const eventHelp = (store.state.seasonalEvents.events || [])
+          .filter(ev => seasonal.getStatus(ev) !== 'disabled')
+          .map(ev => `!${ev.command} (${ev.name})`)
+        reply(`@${userName} 🎴 GACHA: !daily ｜ !pull / !multi ｜ !inventario ｜ !lista ｜ !top ｜ !pj <carta> ｜ !Sinv ｜ !trades${eventHelp.length ? ' ｜ Eventos: ' + eventHelp.join(' ｜ ') : ''}`)
         tradeHelp()
         break
       }

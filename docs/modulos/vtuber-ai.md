@@ -47,7 +47,7 @@ controla un modelo de VTube Studio (expresiones faciales, hotkeys, parámetros).
    Dalia, origen `bot`) solo cuando la respuesta es en español; las respuestas en inglés o
    portugués quedan por ahora solo en chat.
 
-### `processMessage(username, content, skipLog?, extraContext?, skipChat?, skipTts?)`
+### `processMessage(username, content, skipLog?, extraContext?, skipChat?, skipTts?, initialRole?, options?)`
 
 Función programática exportada para que **otros módulos** (p. ej. event-actions, voice-chat) envíen
 mensajes directos a la IA sin pasar por `!grim`:
@@ -65,6 +65,9 @@ vtuber.processMessage('Streamowner', 'pregunta', true, null, true)
 - `skipChat=true` no envía a Kick chat; sí emite TTS y procesa emociones VTS.
 - `skipTts=true` no emite `tts2:speak` (lo usa la conversación proactiva, que lo emite ella misma).
 - `extraContext` se añade al system prompt como contexto adicional, antes de las reglas finales.
+- `options.freshContext=true` ignora historial, perfil, lore, recuerdos, resúmenes y ánimo
+  previos; mantiene personalidad, herramientas, chat/TTS y `skipLog`. Lo usa event-actions
+  para el primer mensaje del día.
 
 ## Configuración (`vtuber-data.json` + env)
 

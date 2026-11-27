@@ -329,6 +329,7 @@ label.tts-check { display: flex; }
         <button class="gacha-subtab active" data-subtab="admin-chars">Personajes</button>
         <button class="gacha-subtab" data-subtab="admin-config">Config</button>
         <button class="gacha-subtab" data-subtab="admin-seasonal">Temporada</button>
+        <button class="gacha-subtab" data-subtab="admin-events">Eventos</button>
         <button class="gacha-subtab" data-subtab="admin-keys">Keys</button>
         <button class="gacha-subtab" data-subtab="admin-trades">Trades</button>
       </div>
@@ -397,6 +398,20 @@ label.tts-check { display: flex; }
       <!-- Temporadas -->
       <div id="subtab-admin-seasonal" class="subtab-panel">
         <div id="admin-seasonal-container"></div>
+      </div>
+
+      <!-- Eventos de temporada (recompensa única por usuario) -->
+      <div id="subtab-admin-events" class="subtab-panel">
+        <div style="display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap;align-items:center">
+          <button class="btn btn-sm btn-primary" onclick="adminAddEvent()">+ Nuevo evento</button>
+          <button class="btn btn-sm" onclick="adminLoadEvents()">↻ Refrescar</button>
+          <button class="btn btn-sm btn-primary" onclick="adminSaveEvents()">💾 Guardar eventos</button>
+        </div>
+        <div style="color:#8b949e;font-size:11px;margin-bottom:10px">
+          Eventos con recompensa única por usuario (Halloween, Navidad, ...). El fin se calcula como
+          <code>inicio + horas</code>. Los reclamos se guardan con el <strong>ID</strong>: si creás un evento nuevo, usá un ID nuevo.
+        </div>
+        <div id="admin-events-container"></div>
       </div>
 
       <!-- Keys -->
@@ -514,6 +529,19 @@ label.tts-check { display: flex; }
           <tr><td><code>!stats</code></td><td>Ficha: nivel, EXP, puntos, W/L, combates con EXP y llaves por ganar</td><td><span class="cmd-badge user">User</span></td></tr>
           <tr><td><code>!invertir &lt;stat&gt;</code></td><td>Encanta un atributo (consume 1 punto)</td><td><span class="cmd-badge user">User</span></td></tr>
           <tr><td><code>!pelea</code></td><td>Estado resumido: combates con EXP y llaves diarias del gachapón</td><td><span class="cmd-badge user">User</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="cmd-group user">
+      <h3>🌙 Diversión — Usuario</h3>
+      <table class="cmd-table" data-mod="diversion-user">
+        <thead><tr><th>Comando</th><th>Descripción</th><th>Uso</th></tr></thead>
+        <tbody>
+          <tr data-cmd="!memide" data-desc="mide determinista día grim chiste"><td><code>!memide</code></td><td>Te mide (valor fijo por el día) y Grim le suma un chiste sobre tu medida</td><td><span class="cmd-badge user">User</span></td></tr>
+          <tr data-cmd="!memide @usuario" data-desc="compara medida"><td><code>!memide @usuario</code></td><td>Compara tu medida con la de alguien que ya se midió</td><td><span class="cmd-badge user">User</span></td></tr>
+          <tr data-cmd="!memiderecord" data-desc="récord personal y del chat"><td><code>!memiderecord</code></td><td>Tu récord personal y el récord del chat</td><td><span class="cmd-badge user">User</span></td></tr>
+          <tr data-cmd="!memidetop" data-desc="top 3 mediciones"><td><code>!memidetop</code></td><td>Top 3 de las mediciones más altas del chat</td><td><span class="cmd-badge user">User</span></td></tr>
         </tbody>
       </table>
     </div>
@@ -1711,7 +1739,9 @@ function gachaLoadCommands() {
 function filterCommands() {
   const q = document.getElementById('cmd-search').value.toLowerCase().trim();
   document.querySelectorAll('.cmd-table tbody tr').forEach(tr => {
-    const match = !q || tr.dataset.cmd.includes(q) || tr.dataset.desc.includes(q);
+    const cmd = tr.dataset.cmd || tr.textContent.toLowerCase();
+    const desc = tr.dataset.desc || tr.textContent.toLowerCase();
+    const match = !q || cmd.includes(q) || desc.includes(q);
     tr.style.display = match ? '' : 'none';
   });
   document.querySelectorAll('.cmd-group').forEach(g => {
@@ -1735,9 +1765,165 @@ document.querySelector('.gacha-subtabs')?.addEventListener('click', e => {
   if (btn.dataset.subtab === 'admin-chars') adminLoadChars();
   if (btn.dataset.subtab === 'admin-config') adminLoadConfig();
   if (btn.dataset.subtab === 'admin-seasonal') adminLoadSeasons();
+  if (btn.dataset.subtab === 'admin-events') adminLoadEvents();
   if (btn.dataset.subtab === 'admin-keys') adminLoadKeys();
   if (btn.dataset.subtab === 'admin-trades') adminLoadTrades();
 });
+
+// -- Eventos de temporada --
+let adminEventsData = { events: [], defaults: {}, statusLabels: {} };
+let adminEventsLoaded = false;
+let adminEventsDefaults = {};
+
+function adminEventInputStyle() {
+  return 'width:100%;padding:5px 8px;background:#0d1117;border:1px solid #30363d;border-radius:4px;color:#c9d1d9;font-size:12px;box-sizing:border-box';
+}
+
+function adminToLocalInput(value) {
+  if (!value) return '';
+  const d = new Date(value);
+  if (isNaN(d.getTime())) return '';
+  const pad = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+async function adminLoadEvents() {
+  try {
+    const r = await fetch('/gacha/admin/seasonal-events');
+    const d = await r.json();
+    adminEventsDefaults = d.defaults || {};
+    adminEventsData = {
+      events: d.events || [],
+      defaults: d.defaults || {},
+      statusLabels: d.statusLabels || {},
+    };
+    adminEventsLoaded = true;
+    adminRenderEvents();
+  } catch (e) { console.error(e); }
+}
+
+function adminRenderEvents() {
+  const box = document.getElementById('admin-events-container');
+  if (!box) return;
+  const evs = adminEventsData.events || [];
+  if (evs.length === 0) {
+    box.innerHTML = '<div style="color:#484f58;text-align:center;padding:20px">Sin eventos configurados. Creá uno con “+ Nuevo evento”.</div>';
+    return;
+  }
+  const labels = adminEventsData.statusLabels || {};
+  const style = adminEventInputStyle();
+  const field = (label, ev, i, name, type) => {
+    const value = name === 'aliases'
+      ? (Array.isArray(ev.aliases) ? ev.aliases.join(', ') : (ev.aliases || ''))
+      : (name === 'startAt' ? adminToLocalInput(ev.startAt) : (ev[name] ?? ''));
+    return `<div><label style="display:block;font-size:10px;color:#8b949e;margin-bottom:2px">${label}</label>
+      <input type="${type || 'text'}" data-field="${name}" data-index="${i}" value="${escapeHtml(String(value))}" style="${style}"></div>`;
+  };
+  box.innerHTML = evs.map((ev, i) => {
+    const status = ev.status || 'invalid';
+    const badgeCls = status === 'active' ? 'badge badge-ok' : 'badge badge-gray';
+    const messages = Object.keys(adminEventsData.defaults || {}).map(key => `
+      <div style="margin-top:6px">
+        <label style="display:block;font-size:10px;color:#8b949e;margin-bottom:2px">${escapeHtml(key)}</label>
+        <textarea data-field="messages.${key}" data-index="${i}" rows="1" style="${style};resize:vertical">${escapeHtml((ev.messages || {})[key] || '')}</textarea>
+      </div>`).join('');
+    return `<div style="background:#161b22;border:1px solid #30363d;border-radius:6px;padding:12px;margin-bottom:10px">
+      <div style="display:flex;gap:10px;align-items:center;margin-bottom:10px;flex-wrap:wrap">
+        <strong style="color:#c9d1d9">${escapeHtml(ev.emoji || '🎁')} ${escapeHtml(ev.name || ev.id || 'Evento')}</strong>
+        <span class="${badgeCls}">${escapeHtml(labels[status] || status)}</span>
+        <label style="font-size:11px;color:#8b949e;display:flex;align-items:center;gap:4px">
+          <input type="checkbox" data-field="enabled" data-index="${i}" ${ev.enabled !== false ? 'checked' : ''}> Habilitado
+        </label>
+        <button class="btn btn-sm" onclick="adminRemoveEvent(${i})" style="margin-left:auto;font-size:10px;color:#f85149">Eliminar</button>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px">
+        ${field('ID (reclamos)', ev, i, 'id')}
+        ${field('Comando', ev, i, 'command')}
+        ${field('Alias (separados por coma)', ev, i, 'aliases')}
+        ${field('Nombre', ev, i, 'name')}
+        ${field('Emoji', ev, i, 'emoji')}
+        ${field('Llaves', ev, i, 'keys', 'number')}
+        ${field('Inicio (hora local)', ev, i, 'startAt', 'datetime-local')}
+        ${field('Horas de validez', ev, i, 'hours', 'number')}
+      </div>
+      <div style="font-size:10px;color:#8b949e;margin-top:10px">
+        Mensajes · variables: <code>{user}</code> <code>{keys}</code> <code>{name}</code> <code>{emoji}</code> <code>{end}</code>
+      </div>
+      ${messages}
+    </div>`;
+  }).join('');
+}
+
+function adminReadEvents() {
+  const box = document.getElementById('admin-events-container');
+  const evs = adminEventsData.events || [];
+  if (!box) return evs;
+  return evs.map((ev, i) => {
+    const out = { ...ev, messages: { ...(ev.messages || {}) } };
+    box.querySelectorAll(`[data-index="${i}"]`).forEach(el => {
+      const name = el.dataset.field;
+      let value;
+      if (el.type === 'checkbox') value = el.checked;
+      else if (name === 'keys') value = parseInt(el.value, 10);
+      else if (name === 'hours') value = Number(el.value);
+      else value = el.value;
+      if (name.indexOf('messages.') === 0) out.messages[name.slice('messages.'.length)] = value;
+      else out[name] = value;
+    });
+    return out;
+  });
+}
+
+async function adminSaveEvents() {
+  try {
+    const events = adminReadEvents();
+    const r = await fetch('/gacha/admin/seasonal-events', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ events }),
+    });
+    const d = await r.json();
+    if (!r.ok) { alert('❌ ' + (d.error || 'Error al guardar eventos')); return }
+    adminEventsData.events = d.events || events;
+    adminEventsLoaded = true;
+    adminRenderEvents();
+    alert('✅ ' + (d.message || 'Eventos guardados.'));
+  } catch (e) { alert('❌ ' + e.message) }
+}
+
+function adminAddEvent() {
+  const events = adminEventsLoaded ? adminReadEvents() : [];
+  const now = new Date();
+  const pad = n => String(n).padStart(2, '0');
+  const startAt = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  events.push({
+    id: 'evento_' + Date.now(),
+    enabled: true,
+    command: 'evento' + (events.length + 1),
+    aliases: [],
+    name: 'Nuevo evento',
+    emoji: '🎁',
+    keys: 50,
+    startAt,
+    hours: 48,
+    messages: { ...(adminEventsDefaults || {}) },
+    status: 'active',
+  });
+  adminEventsData.events = events;
+  adminEventsLoaded = true;
+  adminRenderEvents();
+}
+
+function adminRemoveEvent(index) {
+  const events = adminReadEvents();
+  const ev = events[index];
+  if (!ev) return;
+  if (!confirm(`¿Eliminar el evento "${ev.name || ev.id}"? Los reclamos ya guardados no se borran.`)) return;
+  events.splice(index, 1);
+  adminEventsData.events = events;
+  adminEventsLoaded = true;
+  adminRenderEvents();
+}
 
 // -- Characters --
 document.getElementById('admin-char-search')?.addEventListener('input', function() {

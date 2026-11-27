@@ -18,8 +18,10 @@ const PROMO_KEYWORDS = [
   /\b(sigue\s+mi|mira\s+mi|checa\s+mi)\b/i
 ]
 
+const FIRST_MESSAGE_CONTEXT = 'Este es el primer mensaje del día de @{username}. Ignora cualquier historial, relación, nota o estado de ánimo previo: trátalo con cortesía y sin burlas. Responde solo a lo que dijo ahora, sin sarcasmo hiriente ni comentarios secos.'
+
 const DEFAULT_MINIPROMPTS = {
-  'channel.chatter.first': 'Contexto: @{username} escribió su primer mensaje del día: "{content}". Reacciona a lo que dijo con una sola oración corta y con actitud. No empieces con "bienvenido", "hola" ni "qué gusto verte"; no des un saludo genérico. Si el mensaje no da para más, haz una pregunta o un comentario seco. No uses corchetes.',
+  'channel.chatter.first': 'Contexto: @{username} escribió su primer mensaje del día: "{content}". Trátalo como alguien nuevo: responde una sola oración corta, amable y natural sobre lo que dijo. No asumas confianza, apodos ni datos de conversaciones pasadas; no uses sarcasmo hiriente, burlas ni comentarios secos. No empieces con "bienvenido", "hola" ni "qué gusto verte"; no des un saludo genérico. Si el mensaje no da para más, haz una pregunta sencilla. No uses corchetes.',
   'channel.followed': 'Contexto: @{username} acaba de seguir el canal. Agradécele en una o dos oraciones con una reacción específica, sin la misma fórmula de siempre. No empieces con "bienvenido". No uses corchetes.',
   'channel.subscription.new': 'Contexto: @{username} acaba de suscribirse por primera vez. Reacciona con emoción genuina y agradécele en una o dos oraciones. Menciona algo concreto si el contexto lo permite. No uses corchetes.',
   'channel.subscription.renewal': 'Contexto: @{username} renovó su suscripción. Agradécele por seguir apoyando en una o dos oraciones, con una variante distinta a la fórmula habitual. No uses corchetes.',
@@ -144,8 +146,10 @@ async function onChatMessage(data) {
   // Si el primer mensaje es un comando (!sp, etc.), la IA debe reaccionar al texto, no al comando.
   const messageText = content.replace(/^!\S+\s*/, '').trim() || 'mandó un comando sin texto'
   prompt = prompt.replace(/\{username\}/g, username).replace(/\{content\}/g, messageText)
+  const eventContext = FIRST_MESSAGE_CONTEXT.replace(/\{username\}/g, username)
 
-  await vtuber.processMessage(username, prompt, true).catch(err => {
+  // freshContext: este evento no debe arrastrar historial/perfil/ánimo previo del usuario.
+  await vtuber.processMessage(username, prompt, true, eventContext, false, false, 'viewer', { freshContext: true }).catch(err => {
     console.error('[EVENT-ACTIONS] Error calling vtuber.processMessage:', err.message)
   })
 }

@@ -71,6 +71,15 @@ empiezan con `!`. Esta es la lista consolidada.
 | `!invertir <stat>` | Encanta un atributo (consume 1 punto) | User |
 | `!pelea` | Estado resumido: combates con EXP y llaves diarias del gachapón | User |
 
+## Diversión
+
+| Comando | Descripción | Permiso |
+|---|---|---|
+| `!memide` | Te mide: valor determinista del día + chiste corto de Grim. Cooldown 30 s | User |
+| `!memide @usuario` | Compara tu medida del día con la de alguien que ya se midió. Cooldown 10 s | User |
+| `!memiderecord` | Tu récord personal + récord del chat | User |
+| `!memidetop` | Top 3 de mediciones del chat | User |
+
 ## Music
 
 | Comando | Descripción | Permiso |
