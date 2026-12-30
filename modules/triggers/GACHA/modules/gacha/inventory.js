@@ -43,16 +43,29 @@ function getKeys(userId) {
 
 async function addKeys(userId, amount, userName) {
   const u = ensureUser(userId, userName || userId)
-  u.keys = (u.keys || 0) + amount
-  await store.saveInventories()
+  const before = u.keys || 0
+  u.keys = before + amount
+  try {
+    await store.saveInventories()
+  } catch (e) {
+    // Rollback solo si nadie más tocó el contador mientras se escribía.
+    if (u.keys === before + amount) u.keys = before
+    throw e
+  }
   return u.keys
 }
 
 async function spendKeys(userId, amount) {
   const u = store.state.inventories[userId]
   if (!u || (u.keys || 0) < amount) throw new Error('Not enough keys')
-  u.keys -= amount
-  await store.saveInventories()
+  const before = u.keys || 0
+  u.keys = before - amount
+  try {
+    await store.saveInventories()
+  } catch (e) {
+    if (u.keys === before - amount) u.keys = before
+    throw e
+  }
   return u.keys
 }
 

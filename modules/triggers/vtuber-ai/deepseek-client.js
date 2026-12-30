@@ -704,24 +704,40 @@ function createDeepSeekClient(apiKey, searchApiKey, services) {
         fetchCount: 0,
         loreWrites: 0,
       };
+      const sumUsage = (a, b) => ({
+        prompt: (a?.prompt || 0) + (b?.prompt || 0),
+        completion: (a?.completion || 0) + (b?.completion || 0),
+        total: (a?.total || 0) + (b?.total || 0),
+        cacheHit: (a?.cacheHit || 0) + (b?.cacheHit || 0),
+      });
+      const textOf = (choice) => {
+        const c = choice?.message?.content;
+        if (typeof c === 'string') return c;
+        if (Array.isArray(c)) return c.map(p => (typeof p === 'string' ? p : (p?.text || ''))).join('');
+        return '';
+      };
+      const isToolCall = (choice) => choice?.finish_reason === 'tool_calls' && Array.isArray(choice?.message?.tool_calls) && choice.message.tool_calls.length > 0;
+
       const response = await call(messages, !noTools);
 
       if (!response.choices?.length) {
         throw new Error('DeepSeek API: respuesta vacía');
       }
 
-      const choice = response.choices[0];
-      const usage = toUsage(response.usage);
+      let choice = response.choices[0];
+      let usage = toUsage(response.usage);
+      let usedTools = false;
+      const toolNames = [];
 
-      if (choice.finish_reason === 'tool_calls' && choice.message?.tool_calls) {
+      if (isToolCall(choice)) {
         const allMessages = [...messages];
-        let lastChoice = choice;
-        let totalUsage = usage;
+        usedTools = true;
 
         for (let round = 0; round < 2; round++) {
-          allMessages.push(lastChoice.message);
+          allMessages.push(choice.message);
           const toolResults = [];
-          for (const tc of lastChoice.message.tool_calls) {
+          for (const tc of choice.message.tool_calls) {
+            if (tc?.function?.name) toolNames.push(tc.function.name);
             toolResults.push({
               role: 'tool',
               tool_call_id: tc.id,
@@ -734,39 +750,52 @@ function createDeepSeekClient(apiKey, searchApiKey, services) {
           if (!followUp.choices?.length) {
             throw new Error('DeepSeek API: respuesta vacía tras tool call');
           }
-          totalUsage = toUsage(followUp.usage);
-          lastChoice = followUp.choices[0];
+          usage = sumUsage(usage, toUsage(followUp.usage));
+          choice = followUp.choices[0];
 
-          if (lastChoice.finish_reason !== 'tool_calls' || !lastChoice.message?.tool_calls) {
-            return {
-              text: lastChoice.message.content,
-              usage: {
-                prompt: usage.prompt + totalUsage.prompt,
-                completion: usage.completion + totalUsage.completion,
-                total: usage.total + totalUsage.total,
-                cacheHit: usage.cacheHit + totalUsage.cacheHit,
-              },
-            };
+          if (!isToolCall(choice)) break;
+        }
+
+        // Si el modelo sigue pidiendo tools tras el límite, damos los resultados pendientes y forzamos respuesta final sin tools.
+        if (isToolCall(choice)) {
+          console.warn('[VTUBER-AI] Límite de rondas de tools alcanzado; forzando respuesta final sin tools');
+          allMessages.push(choice.message);
+          for (const tc of choice.message.tool_calls) {
+            if (tc?.function?.name) toolNames.push(tc.function.name);
+            allMessages.push({
+              role: 'tool',
+              tool_call_id: tc.id,
+              content: await executeToolCall(tc, ctx),
+            });
+          }
+          const finalResponse = await call(allMessages, false);
+          if (!finalResponse.choices?.length) {
+            throw new Error('DeepSeek API: respuesta vacía tras tool calls');
+          }
+          usage = sumUsage(usage, toUsage(finalResponse.usage));
+          choice = finalResponse.choices[0];
+        }
+
+        let text = textOf(choice);
+        if (!text.trim()) {
+          console.warn('[VTUBER-AI] Respuesta vacía tras tools (' + toolNames.join(',') + '); intentando síntesis de rescate');
+          const rescue = await call([
+            ...allMessages,
+            { role: 'system', content: 'Responde ahora en una sola frase breve, en personaje, usando solo lo que ya confirmaste con las herramientas. Si no pudiste confirmarlo, dilo con naturalidad. No menciones herramientas ni busques más.' },
+          ], false);
+          if (rescue.choices?.length) {
+            usage = sumUsage(usage, toUsage(rescue.usage));
+            text = textOf(rescue.choices[0]);
           }
         }
 
-        const finalResponse = await call([...allMessages], false);
-        if (!finalResponse.choices?.length) {
-          throw new Error('DeepSeek API: respuesta vacía tras tool calls');
+        if (!text.trim()) {
+          console.warn('[VTUBER-AI] Sin texto final tras tools (' + toolNames.join(',') + '), finish_reason=' + (choice?.finish_reason || 'unknown'));
         }
-        const finalUsage = toUsage(finalResponse.usage);
-        return {
-          text: finalResponse.choices[0].message.content,
-          usage: {
-            prompt: usage.prompt + finalUsage.prompt,
-            completion: usage.completion + finalUsage.completion,
-            total: usage.total + finalUsage.total,
-            cacheHit: usage.cacheHit + finalUsage.cacheHit,
-          },
-        };
+        return { text, usage, usedTools: true, toolNames };
       }
 
-      return { text: choice.message.content, usage };
+      return { text: textOf(choice), usage, usedTools: false, toolNames: [] };
     },
   };
 }

@@ -939,28 +939,55 @@ async function processMessage(username, content, skipLog, extraContext, skipChat
     });
 
     let result = await request(messages);
-    let finalText = result.text || '';
+    let rawText = typeof result.text === 'string' ? result.text : '';
+    let finalText = rawText;
+    let blockedByFilter = false;
 
     if (cfg.RESPONSE_FILTER_ENABLED) {
       const filtered = filterResponse(finalText);
+      if (filtered == null) blockedByFilter = true;
       finalText = filtered == null ? '' : filtered;
     }
 
     let displayText = limitReply(finalText, maxReply);
 
     if (!displayText) {
-      console.warn('[VTUBER-AI] Respuesta vacía o fuera de personaje; reintentando en personaje...');
-      const retry = await request([
-        ...messages,
-        { role: 'system', content: 'Tu respuesta anterior salió vacía o rompió el personaje. Responde ahora en personaje, en texto plano, sin corchetes y en una sola oración breve.' },
-      ]);
-      result = { text: retry.text, usage: addUsage(result.usage, retry.usage) };
-      finalText = retry.text || '';
+      const reason = blockedByFilter ? 'fuera_de_personaje' : (rawText.trim() ? 'vacia_tras_limpieza' : 'respuesta_vacia');
+      const usedTools = !!(result && result.usedTools);
+      const toolNames = Array.isArray(result && result.toolNames) ? result.toolNames : [];
+      console.warn('[VTUBER-AI] Respuesta inválida (' + reason + (usedTools ? ', tools:' + (toolNames.join(',') || 'si') : '') + '); reintentando...');
+
+      const retrySystem = (usedTools && !blockedByFilter)
+        ? 'Tu intento anterior de investigar no dejó una respuesta útil. Responde ahora en personaje, en una sola frase breve y en texto plano, usando solo lo que ya sepas con seguridad. Si no pudiste confirmarlo, dilo con naturalidad. No uses herramientas ni menciones que buscaste.'
+        : 'Tu respuesta anterior salió vacía o rompió el personaje. Responde ahora en personaje, en texto plano, sin corchetes y en una sola oración breve.';
+
+      const retry = await deepseek.complete({
+        messages: [
+          ...messages,
+          { role: 'system', content: retrySystem },
+        ],
+        temperature: cfg.TEMPERATURE,
+        maxTokens: maxTokensFor(content),
+        userId: sanitizeUserId(username),
+        userName: username,
+        noTools: (usedTools && !blockedByFilter) ? true : !useTools,
+        language,
+        role,
+        canWriteLore: cfg.MEMORY_ENABLED && isLoreEditor(username),
+      });
+      result = { ...result, text: retry.text, usage: addUsage(result.usage, retry.usage), usedTools: !!(result.usedTools || retry.usedTools) };
+      rawText = typeof retry.text === 'string' ? retry.text : '';
+      finalText = rawText;
       if (cfg.RESPONSE_FILTER_ENABLED) {
         const filtered = filterResponse(finalText);
         finalText = filtered == null ? '' : filtered;
       }
       displayText = limitReply(finalText, maxReply);
+    }
+
+    if (!displayText) {
+      console.warn('[VTUBER-AI] Fallback final: sin respuesta válida tras reintento' + (result?.usedTools ? ' (ruta con tools)' : ''));
+      displayText = 'Mmm... mejor te dejo con la duda.';
     }
 
     const elapsed = Date.now() - start;
@@ -1440,10 +1467,42 @@ async function handleTest(req, res) {
     });
     const elapsed = Date.now() - start;
 
-    let finalText = result.text || '';
+    let finalText = typeof result.text === 'string' ? result.text : '';
+    let blockedByFilter = false;
     if (cfg.RESPONSE_FILTER_ENABLED) {
       const filtered = filterResponse(finalText);
+      if (filtered == null) blockedByFilter = true;
       finalText = filtered == null ? '' : filtered;
+    }
+
+    let displayText = limitReply(finalText, replyCharLimit(content));
+    if (!displayText) {
+      const reason = blockedByFilter ? 'fuera_de_personaje' : 'respuesta_vacia';
+      console.warn('[VTUBER-AI] Test: respuesta inválida (' + reason + (result?.usedTools ? ', tools:' + ((result.toolNames||[]).join(',')||'si') : '') + '); reintentando...');
+      const retry = await deepseek.complete({
+        messages: [
+          { role: 'system', content: getSystemPrompt(content, 'viewer', null, 'viewer') },
+          { role: 'user', content },
+          { role: 'system', content: (result?.usedTools && !blockedByFilter)
+            ? 'Tu intento anterior de investigar no dejó una respuesta útil. Responde ahora en personaje, en una sola frase breve y en texto plano, usando solo lo que ya sepas con seguridad. Si no pudiste confirmarlo, dilo con naturalidad. No uses herramientas.'
+            : 'Tu respuesta anterior salió vacía o rompió el personaje. Responde ahora en personaje, en texto plano, sin corchetes y en una sola oración breve.' },
+        ],
+        temperature: cfg.TEMPERATURE,
+        maxTokens: maxTokensFor(content),
+        userId: 'test',
+        userName: 'tester',
+        noTools: (result?.usedTools && !blockedByFilter) ? true : !shouldUseTools(content),
+        language,
+        role: 'viewer',
+        canWriteLore: false,
+      });
+      result = { ...result, text: retry.text, usage: addUsage(result.usage, retry.usage), usedTools: !!(result.usedTools || retry.usedTools) };
+      finalText = typeof retry.text === 'string' ? retry.text : '';
+      if (cfg.RESPONSE_FILTER_ENABLED) {
+        const filtered = filterResponse(finalText);
+        finalText = filtered == null ? '' : filtered;
+      }
+      displayText = limitReply(finalText, replyCharLimit(content));
     }
 
     if (vtubeModel) {
@@ -1456,7 +1515,10 @@ async function handleTest(req, res) {
       }
     }
 
-    const displayText = limitReply(finalText, replyCharLimit(content)) || 'Mmm... mejor te dejo con la duda.';
+    if (!displayText) {
+      console.warn('[VTUBER-AI] Test fallback final: sin respuesta válida tras reintento' + (result?.usedTools ? ' (ruta con tools)' : ''));
+      displayText = 'Mmm... mejor te dejo con la duda.';
+    }
     const chatSent = await sendChatMessage(displayText);
     if (chatSent && canUseTts(language)) {
       eventBus.emit('tts2:speak', { text: displayText, voice: '24', origin: 'bot' });

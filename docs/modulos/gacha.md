@@ -39,9 +39,15 @@ GACHA/
 ## Características
 
 - Pulls con **pity** (4★ y 5★) y probabilidades configurables.
+- Si el pity de 5⭐ está garantizado pero no quedan 5⭐ nuevos con stock, se entrega un
+  5⭐ duplicado **sin consumir stock**: el contador nunca se atasca en 89/90.
+  Solo se reporta fallo (y se devuelve la llave) si no hay ningún 5⭐ configurado.
+- Reembolso **proporcional**: si fallan 2 de 10 tiradas, se devuelven 2 llaves.
 - Banners **standard** y **seasonal**.
 - Inventario por usuario (persistencia JSON).
-- Llaves diarias (`!daily`).
+- Los mensajes largos de `!inv`, `!lista` y `!trades` se parten automáticamente en
+  trozos de hasta 450 caracteres (190 en YouTube) para respetar el límite del chat.
+- Llaves diarias (`!daily`) con reclamo persistente: sobrevive al reinicio.
 - **Eventos de temporada** con recompensa única por usuario y fechas configurables
   desde el dashboard (ver [gacha-eventos.md](gacha-eventos.md)).
 - **Trades** de 5★ entre usuarios: intercambio real (ambas cartas) o regalo (una carta),
@@ -55,7 +61,7 @@ GACHA/
 | Comando | Descripción | Permiso |
 |---|---|---|
 | `!daily` | 10 llaves diarias | User |
-| `!<evento>` | Evento de temporada (ej: `!calabaza`): llaves únicas por usuario en su ventana. Se define en el dashboard → Gacha → Eventos | User |
+| `!<evento>` | Evento de temporada (ej: `!navidad`): llaves únicas por usuario en su ventana. Se define en el dashboard → Gacha → Eventos | User |
 | `!pull` / `!single` / `!tirada` | 1 pull = 1 llave | User |
 | `!multi` / `!x10` | 10 pulls = 10 llaves | User |
 | `!inventario` / `!inventory` / `!inv` | Inventario en chat | User |

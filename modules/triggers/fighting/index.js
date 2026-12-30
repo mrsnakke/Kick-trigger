@@ -285,9 +285,16 @@ async function awardBattleKey(r, cfg) {
     .filter((e) => e.uid) // solo no-capados → el dado reparte parejo entre los elegibles
   if (pool.length === 0) return null
   const lucky = pool[Math.floor(Math.random() * pool.length)]
+  try {
+    // Primero se entrega; el cupo se consume solo si la escritura funcionó.
+    // Así el bot nunca anuncia una llave que no existe ni quema el contador.
+    await gachaInventory.addKeys(lucky.uid, 1, lucky.username)
+  } catch (e) {
+    console.error('[FIGHT] No se pudo entregar llave del gachapón a', lucky.uid + ':', e.message)
+    return null
+  }
   const used = (fightKeys.get(lucky.uid) || 0) + 1
   fightKeys.set(lucky.uid, used)
-  await gachaInventory.addKeys(lucky.uid, 1, lucky.username).catch(() => {})
   return `🎟️ @${lucky.username} se lleva la llave del gachapón (+1 🔑 · ${used}/5 hoy)`
 }
 

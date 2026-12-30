@@ -130,6 +130,17 @@ Diferencias a tener en cuenta al leer un payload que viene de Twitch:
 | `event-actions:status` | `{ chattersCount }` | Estado del módulo (vía SSE) |
 | `event-actions:reset` | `{ chattersCount: 0 }` | Chatters reiniciados (vía SSE) |
 
+## Eventos SSE de Voice Chat
+
+Estos se emiten con `sse.broadcast(...)` (no pasan por el Event Bus) y `_source` es
+`voice-chat`.
+
+| Evento | Datos | Cuándo |
+|---|---|---|
+| `voice-chat` | `{ direction: 'user' \| 'bot', content }` | Pregunta transcrita o respuesta de Grim |
+| `voice-recording` | `{ direction: 'start' \| 'stop' }` | Se presionó/soltó el hotkey `+` |
+| `voice-chat:status` | `{ running, starting, managed, port, pid?, error? }` | El servidor Python arrancó, falló o se detuvo |
+
 ## Eventos de otros módulos
 
 | Evento | Datos | Emisor | Cuándo |

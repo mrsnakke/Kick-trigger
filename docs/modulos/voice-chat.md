@@ -4,9 +4,15 @@ Canal privado de comunicación por voz entre el streamer y Grim. El streamer hab
 Whisper transcribe, Grim responde y el TTS lee la respuesta en voz alta. **No se
 envía nada al chat de Kick.**
 
+El servidor Python (Whisper) **está apagado por defecto**. No se levanta al iniciar el
+backend: se enciende a mano desde la pestaña **🎤 Voz** del dashboard cuando realmente
+se va a usar, y se puede detener desde ahí mismo. Así no queda un proceso Python extra
+consumiendo RAM/CPU durante todo el stream.
+
 ## Arquitectura
 
 ```
+Dashboard "Iniciar Voice Chat" → levanta Python :8000
 Hotkey "+" → WebSocket /ws → grabar audio (MediaRecorder)
     → POST /ask → Whisper transcribe → POST /api/voice-chat/ask
     → vtuber.processMessage(skipChat=true) → DeepSeek responde → TTS lee
@@ -14,8 +20,10 @@ Hotkey "+" → WebSocket /ws → grabar audio (MediaRecorder)
 
 Dos procesos:
 
-- **Python** (`modules/triggers/VOz/server.py`) — FastAPI + faster-whisper + hotkey/WS, puerto 8000
-- **Node** (`server.js`) — endpoint `/api/voice-chat/ask`, reutiliza vtuber-ai, puerto 3000
+- **Python** (`modules/triggers/VOz/server.py`) — FastAPI + faster-whisper + hotkey/WS, puerto 8000.
+  Solo corre cuando el streamer lo inicia desde el dashboard (o con `start.bat`).
+- **Node** (`modules/triggers/voice-chat/index.js`) — ciclo de vida del proceso Python,
+  hotkey global, endpoints `/api/voice-chat/*` y reutilización de vtuber-ai, puerto 3000.
 
 El micrófono se **pre-calienta** al abrir la página: el permiso y el stream quedan listos
 antes de que el streamer hable. Así se evita perder la primera sílaba al presionar `+`.
@@ -28,7 +36,9 @@ antes de que el streamer hable. Así se evita perder la primera sílaba al presi
 | `modules/triggers/VOz/index.html` | UI: botón mic, selector de micrófono, estado y log |
 | `modules/triggers/VOz/requirements.txt` | Dependencias Python |
 | `modules/triggers/VOz/start.bat` | Fallback manual para arrancar uvicorn |
-| `server.js` | Endpoint `POST /api/voice-chat/ask`, auto-start y hotkey global |
+| `modules/triggers/voice-chat/index.js` | Router del backend, arranque/parada manual, hotkey global |
+| `server.js` | Monta el router en `/api/voice-chat` e inicializa el módulo (sin auto-start) |
+| `public/index.html` | Pestaña **🎤 Voz**: botones Iniciar/Detener y estado del servidor |
 | `modules/triggers/vtuber-ai/index.js` | `processMessage(..., skipChat)` — quinto parámetro |
 
 ## Endpoints
@@ -37,9 +47,15 @@ antes de que el streamer hable. Así se evita perder la primera sílaba al presi
 
 | Método | Ruta | Body | Respuesta |
 |---|---|---|---|
+| POST | `/api/voice-chat/start` | — | `{ ok, running, starting, managed, port, pid }` |
+| POST | `/api/voice-chat/stop` | — | Igual que start; pide el cierre a Python (lo haya arrancado o no el backend) |
+| GET | `/api/voice-chat/status` | — | `{ ok, running, starting, managed, port, pid, lastError }` |
 | POST | `/api/voice-chat/ask` | `{ "text": "pregunta del streamer" }` | `{ "ok": true, "text": "respuesta de Grim" }` |
-| GET | `/api/voice-chat/status` | — | `{ ok, running, port }` |
 | POST | `/api/voice-chat/ask-recording` | FormData `file` | Proxy legacy hacia Python `/ask` |
+
+`running` indica que el puerto 8000 responde; `starting` que el proceso Python ya se
+lanzó pero todavía está cargando Whisper; `managed` que lo arrancó este backend. `stop`
+intenta cerrar cualquier VOz que responda en el puerto, aunque se haya iniciado a mano.
 
 ### Python VOz (puerto 8000)
 
@@ -48,6 +64,7 @@ antes de que el streamer hable. Así se evita perder la primera sílaba al presi
 | POST | `/ask` | FormData `file` (audio) | `{ "text": "transcripción", "reply": "respuesta Grim" }` |
 | POST | `/transcribe` | FormData `file` (audio) | `{ "text": "transcripción" }` |
 | POST | `/hotkey` | `{ "event": "start" \| "stop" }` | `{ "ok": true }` |
+| POST | `/shutdown` | — | `{ "ok": true }` y el proceso se cierra |
 | GET | `/` | — | `index.html` |
 | WS | `/ws` | — | `start`/`stop` (hotkey events) |
 
@@ -56,8 +73,11 @@ Los audios se guardan en un temporal con la extensión correcta (`.webm`, `.wav`
 
 ## Flujo detallado
 
+0. El streamer abre la pestaña **🎤 Voz** y pulsa **Iniciar Voice Chat**. Node lanza
+   Python en `:8000` y espera a que Whisper termine de cargar. El hotkey global recién
+   se activa cuando el servidor está listo.
 1. El streamer presiona `+` (hotkey global detectado por Node con `GetAsyncKeyState`)
-   o hace click en el botón del micrófono.
+   o hace click en el botón del micrófono de la página VOz.
 2. Node envía `start`/`stop` por `POST /hotkey`; Python lo retransmite por WebSocket a la UI.
 3. El navegador graba con `MediaRecorder` usando el micrófono pre-calentado.
 4. Al soltar, el audio se envía a `POST /ask` de Python.
@@ -71,6 +91,13 @@ Los audios se guardan en un temporal con la extensión correcta (`.webm`, `.wav`
 10. La respuesta vuelve al HTML y se muestra en el log.
 
 ## Configuración
+
+### Variables de entorno del backend Node
+
+| Variable | Default | Descripción |
+|---|---|---|
+| `VOICE_CHAT_PORT` | `8000` | Puerto local del servidor Python VOz |
+| `VOICE_CHAT_PYTHON` | venv o `python` | Intérprete a usar si el venv no existe |
 
 ### Variables de entorno de Python
 
@@ -134,11 +161,19 @@ pip install -r requirements.txt
 
 ### Arrancar
 
-**Automático** — al iniciar `node server.js`, el servidor Python VOz arranca solo en `:8000`.
-Si el venv no existe o Python no está instalado, falla con un warning. Los logs de Python
-se guardan en `logs/voz.log`.
+**Desde el dashboard (recomendado)** — pestaña **🎤 Voz** → **Iniciar Voice Chat**.
+El backend lanza Python en `:8000`, muestra `⏳ Iniciando Whisper...` mientras carga y
+activa el hotkey cuando está listo. **Detener** cierra el proceso que arrancó el backend.
 
-**Manual** (fallback) — `start.bat` dentro de `modules/triggers/VOz/`.
+**Por defecto está apagado**: al iniciar `node server.js` no se levanta ningún proceso
+Python. Si el puerto 8000 ya estaba ocupado por un VOz abierto a mano, el backend lo
+detecta y engancha el hotkey, pero no lo reinicia.
+
+**Manual** (fallback) — `start.bat` dentro de `modules/triggers/VOz/`. El backend lo
+detecta como “iniciado fuera del dashboard”, pero **Detener** igual puede cerrarlo
+llamando a `POST /shutdown` en Python.
+
+Los logs de Python se guardan en `logs/voz.log`.
 
 ## `processMessage` — parámetro `skipChat`
 
@@ -169,5 +204,11 @@ Cuando `skipChat=true`:
   `WHISPER_VAD=false`. La latencia total también incluye DeepSeek + TTS.
 - **No responde**: revisa `logs/voz.log`, que el backend Node esté en el puerto 3000 y
   que `/api/vtuber/status` esté conectado.
-- **El hotkey no hace nada**: el servidor Python debe estar corriendo en `:8000`; revisa
-  la consola de Node al arrancar.
+- **El hotkey no hace nada**: primero iniciá Voice Chat desde la pestaña **🎤 Voz**. El
+  hotkey solo se activa cuando el servidor Python está listo en `:8000`; revisá el estado
+  en el dashboard y `logs/voz.log`.
+- **No arranca / queda en “Iniciando…”**: revisá que el venv exista y que Python esté
+  instalado; el error aparece en la pestaña Voz y en `logs/voz.log`.
+- **“No se pudo detener el servidor VOz”**: el Python en `:8000` no respondió al cierre
+  (por ejemplo, una versión vieja sin `/shutdown`). Cerrá esa consola a mano o matá el
+  proceso Python que está usando el puerto 8000.

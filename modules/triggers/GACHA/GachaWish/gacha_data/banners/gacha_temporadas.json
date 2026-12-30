@@ -20,7 +20,7 @@
         {
           "name": "Zero Two",
           "rarity": "5_star",
-          "stock": 1
+          "stock": 0
         },
         {
           "name": "Hatsune Miku",
@@ -30,7 +30,7 @@
         {
           "name": "Yuna (IA)",
           "rarity": "5_star",
-          "stock": 1
+          "stock": 0
         },
         {
           "name": "Marin Kitagawa",
@@ -40,7 +40,7 @@
         {
           "name": "Meredith",
           "rarity": "5_star",
-          "stock": 2
+          "stock": 0
         },
         {
           "name": "Frieren",
@@ -60,7 +60,7 @@
         {
           "name": "Astolfo",
           "rarity": "5_star",
-          "stock": 1
+          "stock": 0
         },
         {
           "name": "Dorothy",
@@ -70,17 +70,17 @@
         {
           "name": "Musashi",
           "rarity": "5_star",
-          "stock": 1
+          "stock": 0
         },
         {
           "name": "kanami",
           "rarity": "5_star",
-          "stock": 1
+          "stock": 0
         },
         {
           "name": "Fern",
           "rarity": "5_star",
-          "stock": 1
+          "stock": 0
         },
         {
           "name": "Megumin",
@@ -100,17 +100,17 @@
         {
           "name": "Saber",
           "rarity": "5_star",
-          "stock": 3
+          "stock": 2
         },
         {
           "name": "Mai Sakurajima",
           "rarity": "5_star",
-          "stock": 1
+          "stock": 0
         },
         {
           "name": "Nami",
           "rarity": "5_star",
-          "stock": 3
+          "stock": 0
         },
         {
           "name": "Power",
@@ -125,27 +125,27 @@
         {
           "name": "Nezuko",
           "rarity": "5_star",
-          "stock": 2
+          "stock": 0
         },
         {
           "name": "Emilia",
           "rarity": "5_star",
-          "stock": 2
+          "stock": 1
         },
         {
           "name": "Mika Misono",
           "rarity": "5_star",
-          "stock": 3
+          "stock": 1
         },
         {
           "name": "Camellya",
           "rarity": "5_star",
-          "stock": 1
+          "stock": 0
         },
         {
           "name": "Ishtar",
           "rarity": "5_star",
-          "stock": 2
+          "stock": 1
         }
       ]
     },
@@ -173,7 +173,7 @@
         {
           "name": "Eris Greyrat",
           "rarity": "5_star",
-          "stock": 1
+          "stock": 0
         }
       ]
     },
@@ -187,32 +187,32 @@
         {
           "name": "YaniNeko",
           "rarity": "5_star",
-          "stock": 3
+          "stock": 0
         },
         {
           "name": "Hahari Hanazono",
           "rarity": "5_star",
-          "stock": 2
+          "stock": 1
         },
         {
           "name": "Reze",
           "rarity": "5_star",
-          "stock": 4
+          "stock": 1
         },
         {
           "name": "klukai",
           "rarity": "5_star",
-          "stock": 5
+          "stock": 2
         },
         {
           "name": "Mirko",
           "rarity": "5_star",
-          "stock": 4
+          "stock": 0
         },
         {
           "name": "Remielle",
           "rarity": "5_star",
-          "stock": 3
+          "stock": 0
         }
       ]
     }

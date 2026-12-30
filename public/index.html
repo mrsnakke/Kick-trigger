@@ -47,6 +47,8 @@ header h1 { font-size: 16px; font-weight: 600; color: #58a6ff; margin-right: 4px
 .event .emote { display: inline-block; vertical-align: middle; height: 26px; width: auto; margin: -2px 0; }
 .event .badge-img { display: inline-block; height: 16px; width: auto; vertical-align: middle; margin-right: 2px; }
 .event .badge-level { display: inline-flex; align-items: center; height: 16px; padding: 0 5px; border-radius: 3px; background: #1f6feb; color: #fff; font-size: 10px; font-weight: 600; vertical-align: middle; margin-right: 2px; line-height: 1; }
+.event .lag-badge { display: inline-block; padding: 0 5px; border-radius: 3px; background: #3d2f00; color: #e3b341; font-size: 10px; font-weight: 600; line-height: 16px; vertical-align: middle; }
+.event .lag-badge.lag-warn { background: #4a1f1f; color: #ff8a80; }
 
 #chat-box { border-top: 1px solid #30363d; padding: 10px 16px; background: #161b22; display: flex; gap: 8px; align-items: flex-end; }
 #chat-box textarea { flex: 1; resize: none; height: 36px; padding: 8px 12px; border: 1px solid #30363d; border-radius: 6px; background: #0d1117; color: #c9d1d9; font-size: 13px; font-family: inherit; }
@@ -1165,7 +1167,7 @@ label.tts-check { display: flex; }
   <div class="voice-panel">
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
       <span class="badge badge-off" id="badge-voice-tab">○ Sin datos</span>
-      <button class="btn btn-sm" onclick="voiceCheckStatus()">🔄 Refrescar</button>
+      <button class="btn btn-sm" onclick="voiceCheckStatus(true)">🔄 Refrescar</button>
     </div>
 
     <div class="voice-card">
@@ -1174,10 +1176,18 @@ label.tts-check { display: flex; }
         <div>
           <div style="font-weight:600;font-size:14px;color:#c9d1d9">Canal de voz privado con Grim</div>
           <div style="font-size:12px;color:#8b949e;margin-top:4px">
-            Presioná <code style="background:#0d1117;padding:1px 5px;border-radius:3px">+</code> en cualquier lugar para hablar.
+            Cuando esté iniciado, presioná <code style="background:#0d1117;padding:1px 5px;border-radius:3px">+</code> en cualquier lugar para hablar.
             Grim responde por TTS — nada se envía al chat de Kick.
           </div>
         </div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px">
+        <button class="btn btn-primary btn-sm" id="voice-btn-start" onclick="voiceStartServer()">▶ Iniciar Voice Chat</button>
+        <button class="btn btn-danger btn-sm" id="voice-btn-stop" onclick="voiceStopServer()" disabled>⏹ Detener</button>
+        <a class="btn btn-sm" id="voice-open-link" href="http://localhost:8000/" target="_blank" rel="noopener" style="display:none;text-decoration:none">🎙 Abrir página VOz</a>
+      </div>
+      <div id="voice-server-hint" style="font-size:11px;color:#8b949e;margin-top:8px">
+        Apagado por defecto — inicialo solo cuando lo necesites.
       </div>
     </div>
 
@@ -1193,10 +1203,11 @@ label.tts-check { display: flex; }
 
     <div class="voice-card" style="font-size:12px;color:#8b949e">
       <strong>¿Cómo funciona?</strong><br>
-      1. Presioná <code>+</code> o hacé click en el botón mic en la página de VOz<br>
-      2. Hablá — Whisper transcribe tu voz localmente<br>
-      3. El texto se envía a Grim (DeepSeek) y te responde por TTS<br>
-      4. Nada se envía al chat de Kick — es 100% privado
+      1. Iniciá Voice Chat con el botón de arriba (queda apagado por defecto)<br>
+      2. Presioná <code>+</code> o hacé click en el botón mic en la página de VOz<br>
+      3. Hablá — Whisper transcribe tu voz localmente<br>
+      4. El texto se envía a Grim (DeepSeek) y te responde por TTS<br>
+      5. Nada se envía al chat de Kick — es 100% privado
     </div>
   </div>
 </div>
@@ -2718,11 +2729,29 @@ function clearFeed() {
   document.getElementById('feed').innerHTML = '';
 }
 
+// Retraso entre la hora real del evento y su entrega por webhook. Kick manda
+// `created_at` con la hora real, pero `Kick-Event-Message-Timestamp` (d.ts) con
+// la hora de despacho, que puede ser varios minutos posterior. Mostramos la
+// hora real y un badge con el retraso cuando es apreciable.
+function formatEventLag(ms) {
+  if (!Number.isFinite(ms) || ms < 15000) return '';
+  const total = Math.round(ms / 1000);
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return m ? `${m}m ${s}s` : `${s}s`;
+}
+
 function addEvent(d) {
   removePlaceholder();
   const el = document.createElement('div');
   el.className = 'event';
-  const ts = new Date(d.ts || Date.now()).toLocaleTimeString();
+  const p = d.payload || {};
+  const createdRaw = p.created_at || p.redeemed_at || p.metadata?.created_at || null;
+  const created = createdRaw ? new Date(createdRaw) : null;
+  const createdOk = created && !Number.isNaN(created.getTime());
+  const lagMs = createdOk ? Date.now() - created.getTime() : null;
+  const lag = formatEventLag(lagMs);
+  const ts = (createdOk ? created : new Date(d.ts || Date.now())).toLocaleTimeString();
 
   switch (d.eventType) {
     case 'chat.message.sent': {
@@ -2829,6 +2858,17 @@ function addEvent(d) {
     }
     default:
       el.innerHTML = `<div class="meta">${ts} · ${d.eventType}</div><div class="content">${JSON.stringify(d.payload)}</div>`;
+  }
+
+  if (lag) {
+    const meta = el.querySelector('.meta');
+    if (meta) {
+      const badge = document.createElement('span');
+      badge.className = 'lag-badge' + (lagMs >= 60000 ? ' lag-warn' : '');
+      badge.textContent = `⏱ +${lag}`;
+      badge.title = 'Retraso entre la hora real del evento en Kick y su entrega al backend';
+      meta.append(' · ', badge);
+    }
   }
 
   document.getElementById('feed').appendChild(el);
@@ -3441,33 +3481,113 @@ let _voiceRecorder = null
 let _voiceChunks = []
 let _voiceRecording = false
 
+let _voicePollTimer = null
+
 function voiceCheckStatus(force) {
   const now = Date.now()
   if (!force && _voiceStatusCache && (now - _voiceStatusTs < 10000)) {
     voiceApplyStatus(_voiceStatusCache)
-    return
+    return Promise.resolve(_voiceStatusCache)
   }
-  fetch('/api/voice-chat/status').then(r => r.json()).then(d => {
+  return fetch('/api/voice-chat/status').then(r => r.json()).then(d => {
     _voiceStatusCache = d
     _voiceStatusTs = Date.now()
     voiceApplyStatus(d)
+    return d
   }).catch(() => {
-    voiceApplyStatus({ running: false, error: true })
+    const d = { running: false, error: true }
+    voiceApplyStatus(d)
+    return d
   });
 }
 function voiceApplyStatus(d) {
-  if (d.error) {
+  const statusIcon = document.getElementById('voice-status-icon')
+  if (d.error && d.running === undefined) {
     setBadge('badge-voice', 'badge-gray', '○ VOZ')
     setBadge('badge-voice-tab', 'badge-off', '○ Error de conexión')
-    document.getElementById('voice-status-icon').textContent = '⚠️'
+    statusIcon.textContent = '⚠️'
   } else if (d.running) {
     setBadge('badge-voice', 'badge-ok', '● VOZ')
-    setBadge('badge-voice-tab', 'badge-ok', '● Conectado en :' + d.port)
-    document.getElementById('voice-status-icon').textContent = '🟢'
+    setBadge('badge-voice-tab', 'badge-ok', '● Activo en :' + d.port)
+    statusIcon.textContent = '🟢'
+  } else if (d.starting) {
+    setBadge('badge-voice', 'badge-gray', '⏳ VOZ')
+    setBadge('badge-voice-tab', 'badge-gray', '⏳ Iniciando Whisper...')
+    statusIcon.textContent = '⏳'
   } else {
     setBadge('badge-voice', 'badge-off', '○ VOZ')
-    setBadge('badge-voice-tab', 'badge-off', '○ Servidor Python no detectado')
-    document.getElementById('voice-status-icon').textContent = '🔴'
+    setBadge('badge-voice-tab', 'badge-off', '○ Apagado')
+    statusIcon.textContent = '🎤'
+  }
+
+  const startBtn = document.getElementById('voice-btn-start')
+  const stopBtn = document.getElementById('voice-btn-stop')
+  const openLink = document.getElementById('voice-open-link')
+  const hint = document.getElementById('voice-server-hint')
+  if (startBtn) {
+    startBtn.disabled = !!d.running || !!d.starting
+    startBtn.textContent = d.starting ? '⏳ Iniciando…' : '▶ Iniciar Voice Chat'
+  }
+  if (stopBtn) {
+    stopBtn.disabled = !d.running && !d.starting
+    stopBtn.textContent = d.starting ? '⏹ Cancelar' : '⏹ Detener'
+  }
+  if (openLink) {
+    openLink.style.display = d.running ? '' : 'none'
+    if (d.port) openLink.href = 'http://localhost:' + d.port + '/'
+  }
+  if (hint) {
+    if (d.error && d.running === undefined) hint.textContent = 'No se pudo consultar el estado del servidor VOz.'
+    else if (d.starting) hint.textContent = 'Cargando Whisper en segundo plano… puede tardar unos segundos.'
+    else if (d.running && d.managed) hint.textContent = 'Activo. Presioná + en cualquier momento para hablar.'
+    else if (d.running) hint.textContent = 'Activo (iniciado fuera del dashboard). Presioná + para hablar.'
+    else if (d.lastError || (typeof d.error === 'string' && d.error)) hint.textContent = d.lastError || d.error
+    else hint.textContent = 'Apagado por defecto — inicialo solo cuando lo necesites.'
+  }
+}
+
+function voicePollStatus(limitMs = 120000) {
+  if (_voicePollTimer) clearTimeout(_voicePollTimer)
+  const startedAt = Date.now()
+  const tick = () => {
+    _voicePollTimer = null
+    voiceCheckStatus(true).then(d => {
+      if (!d) return
+      if (d.starting && Date.now() - startedAt < limitMs) {
+        _voicePollTimer = setTimeout(tick, 1000)
+      }
+    })
+  }
+  tick()
+}
+
+async function voiceStartServer() {
+  const btn = document.getElementById('voice-btn-start')
+  if (btn) btn.disabled = true
+  try {
+    const res = await fetch('/api/voice-chat/start', { method: 'POST' })
+    const d = await res.json().catch(() => ({}))
+    if (!res.ok || d.ok === false) throw new Error(d.error || 'No se pudo iniciar Voice Chat')
+    addSystemMsg('🎤 Voice Chat: inicio solicitado')
+    voicePollStatus()
+  } catch (e) {
+    alert('No se pudo iniciar Voice Chat: ' + e.message)
+    voiceCheckStatus(true)
+  }
+}
+
+async function voiceStopServer() {
+  const btn = document.getElementById('voice-btn-stop')
+  if (btn) btn.disabled = true
+  try {
+    const res = await fetch('/api/voice-chat/stop', { method: 'POST' })
+    const d = await res.json().catch(() => ({}))
+    if (!res.ok || d.ok === false) throw new Error(d.error || 'No se pudo detener Voice Chat')
+    addSystemMsg('🎤 Voice Chat detenido')
+    voiceCheckStatus(true)
+  } catch (e) {
+    alert('No se pudo detener Voice Chat: ' + e.message)
+    voiceCheckStatus(true)
   }
 }
 
@@ -3517,6 +3637,13 @@ function voiceStopRecording() {
 }
 
 function handleVoiceChatEvent(d) {
+  if (d.type === 'voice-chat:status') {
+    const next = Object.assign({}, _voiceStatusCache || {}, d)
+    _voiceStatusCache = next
+    _voiceStatusTs = Date.now()
+    voiceApplyStatus(next)
+    return
+  }
   if (d.direction === 'start') { voiceStartRecording(); return }
   if (d.direction === 'stop') { voiceStopRecording(); return }
 

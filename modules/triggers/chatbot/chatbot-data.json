@@ -27,6 +27,13 @@
       "response": "Snak [Ere]",
       "trigger": "",
       "enabled": true
+    },
+    {
+      "id": "27b67d3a",
+      "command": "!poe",
+      "response": "Codigo amigo: https://pathofexile2.com/referral/teB1FwUz \nAscension: https://www.poe2wiki.net/wiki/Ascension_trials OBLIGADO HACER: https://mobalytics.gg/poe-2/guides/campaign-loot-normal",
+      "trigger": "",
+      "enabled": true
     }
   ],
   "timers": [
@@ -35,7 +42,7 @@
       "message": "Usa el comando !daily para obtener llaves 10 🔑 para el !pull o !multi",
       "intervalMs": 600000,
       "enabled": true,
-      "lastSent": 1792478340660
+      "lastSent": 1797040619510
     }
   ]
 }

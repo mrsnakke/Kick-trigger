@@ -137,6 +137,8 @@ Hay un **tope total de 300 EXP por jugador y por arranque del server** (`SESSION
   `fighting/index.js`) vive **en memoria** → cada vez que prendés el backend vuelve a 0 y
   las "diarias" quedan listas.
 - Si un jugador ya llegó al tope, el dado reparte solo entre los que aún pueden recibir.
+- La llave se entrega **antes** de consumir el cupo: si falla la escritura en el gacha,
+  no se anuncia ni se descuenta el contador.
 - `!pelea` resume el estado de ambos contadores (EXP restante hoy + llaves del día).
 
 ## Retos por chat (cola de duelo)

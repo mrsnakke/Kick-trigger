@@ -22,7 +22,9 @@ const config = {
     repo: 'gachaIMG',
     branch: 'main',
   },
-  dataDir: path.resolve(ROOT, 'GachaWish'),
+  // GACHA_DATA_DIR permite correr auditorías/tests sobre una copia de los datos
+  // sin tocar el inventario real. Por defecto sigue siendo GachaWish/.
+  dataDir: path.resolve(process.env.GACHA_DATA_DIR || path.join(ROOT, 'GachaWish')),
   webDir: path.resolve(ROOT, 'web'),
   rootDir: ROOT,
 }

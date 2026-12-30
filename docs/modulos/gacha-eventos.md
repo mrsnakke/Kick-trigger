@@ -1,10 +1,10 @@
-# GACHA — Eventos de temporada (`!calabaza`, Navidad, ...)
+# GACHA — Eventos de temporada (`!navidad`, ...)
 
 Sistema genérico de **eventos con recompensa única por usuario y ventana de tiempo**.
 Está pensado para no tocar código en cada temporada: todo se configura desde el
 dashboard (Gacha → **Eventos**) y vive en un JSON.
 
-Ejemplo de uso: `!calabaza` (Halloween 2026) regala 50 llaves entre el 31/10 y el 02/11.
+Ejemplo de uso: `!navidad` (Navidad 2026) regala 50 llaves entre el 23/12 y el 26/12.
 
 ## Estructura
 
@@ -24,8 +24,26 @@ GACHA/
 {
   "events": [
     {
-      "id": "halloween_2026",
+      "id": "navidad_2026",
       "enabled": true,
+      "command": "navidad",
+      "aliases": ["regalos", "papa"],
+      "name": "Regalos de Navidad",
+      "emoji": "🎄",
+      "keys": 50,
+      "startAt": "2026-12-23T00:00",
+      "hours": 72,
+      "messages": {
+        "claimed": "{emoji} @{user} abrió su regalo de {name} y recibió {keys} 🔑. ¡Feliz Navidad!",
+        "already": "{emoji} @{user} ya abriste tu regalo. ¡No hay dos regalos por usuario!",
+        "notStarted": "{emoji} El evento {name} aún no comenzó.",
+        "ended": "{emoji} El evento {name} terminó. ¡Feliz año nuevo!",
+        "disabled": "⛔ El evento {name} está desactivado."
+      }
+    },
+    {
+      "id": "halloween_2026",
+      "enabled": false,
       "command": "calabaza",
       "aliases": ["halloween"],
       "name": "Pacto de Halloween",
@@ -34,8 +52,8 @@ GACHA/
       "startAt": "2026-10-31T00:00",
       "hours": 48,
       "messages": {
-        "claimed": "{emoji} @{user} firmó el pacto de {name} y recibió {keys} 🔑.",
-        "already": "{emoji} @{user} ya reclamaste tu ofrenda.",
+        "claimed": "{emoji} @{user} recibió {keys} 🔑 del Pacto de Halloween. ¡Que las calabazas te sean propicias!",
+        "already": "{emoji} @{user} ya reclamaste tu ofrenda. Las calabazas no perdonan la avaricia.",
         "notStarted": "{emoji} El portal de {name} aún no se abrió.",
         "ended": "{emoji} El portal de {name} se cerró.",
         "disabled": "⛔ El evento {name} está desactivado."
@@ -115,20 +133,22 @@ memoria) y las llaves quedan para siempre.
 | `/gacha/admin/seasonal-events` | PUT | `{ events: [...] }` → valida, normaliza y guarda |
 | `/gacha/api/commands` | GET | Incluye un comando por evento con su estado actual |
 
-## Cómo crear la próxima temporada (ej: Navidad)
+## Temporada actual y próximas temporadas
+
+**Navidad 2026** ya está configurada y activa: `navidad_2026`, comando `!navidad`
+(alias `!regalos`, `!papa`), 50 llaves, del `2026-12-23T00:00` durante `72` horas
+(hasta el 26/12). **Halloween 2026** (`!calabaza`) queda desactivado en el JSON.
+
+Para crear una temporada nueva (ej: `navidad_2027`):
 
 1. Ir a **Gacha → Eventos → + Nuevo evento**.
-2. Completar:
-   - `id`: `navidad_2026` (nuevo, no reutilizar `halloween_2026`).
-   - `command`: `navidad` · `aliases`: `regalos, papa`
-   - `name`: `Regalos de Navidad` · `emoji`: `🎄`
-   - `keys`: `50`
-   - `startAt`: `2026-12-24T00:00` · `hours`: `48`
-3. Ajustar los mensajes con temática navideña.
-4. **💾 Guardar** y probar en el chat con `!navidad`.
+2. Completar `id` nuevo (no reutilizar `navidad_2026`), `command` y `aliases`,
+   `name`, `emoji`, `keys`, `startAt` y `hours`.
+3. Ajustar los mensajes con la temática de la temporada.
+4. **💾 Guardar** y probar en el chat con el comando nuevo.
 
-> Si querés **deshabilitar** un evento sin borrarlo (para reutilizarlo el año que
-> viene con otro `id`), desmarcá *Habilitado* y guardá. El evento sigue listado con
+> Si querés **deshabilitar** un evento sin borrarlo (como se hizo con
+> `halloween_2026`), desmarcá *Habilitado* y guardá. El evento sigue listado con
 > estado *Desactivado* y el comando responde con el mensaje `disabled`.
 
 Para **reactivar** los mismos reclamos de un año anterior no se debe reutilizar el
@@ -149,7 +169,7 @@ Los mensajes vacíos se reemplazan por los valores por defecto (`DEFAULT_MESSAGE
 
 ## Pruebas manuales
 
-1. `node server.js`, escribir `!calabaza` dentro de la ventana → recibe 50 llaves.
+1. `node server.js`, escribir `!navidad` dentro de la ventana → recibe 50 llaves.
 2. Repetir → mensaje `already`.
 3. Reiniciar el backend y repetir → sigue dando `already`.
 4. Cambiar `startAt` en el dashboard a una fecha pasada y `hours` corto → `ended`.

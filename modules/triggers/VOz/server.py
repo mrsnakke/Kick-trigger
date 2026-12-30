@@ -159,6 +159,14 @@ async def ask(file: UploadFile):
         return {"text": text, "reply": "", "error": str(e)}
 
 
+@app.post("/shutdown")
+async def shutdown():
+    # Permite que el dashboard cierre también un VOz abierto a mano (start.bat).
+    # Se responde primero y se apaga en el próximo tick del event loop.
+    asyncio.get_running_loop().call_later(0.2, os._exit, 0)
+    return {"ok": True}
+
+
 @app.get("/")
 async def index():
     return FileResponse("index.html")

@@ -230,8 +230,15 @@ function validateConfig() {
 }
 
 // --- generic persist helpers ---
-async function persist(file, data) {
-  await fs.writeFile(p(file), JSON.stringify(data, null, 2))
+// Serializamos por archivo: gacha, peleas, dailies y admin escriben el mismo
+// user_inventory.json desde listeners distintos del bus. Sin esta cola, un
+// write viejo podía terminar después de uno nuevo y dejar las llaves desfasadas.
+const persistQueues = new Map()
+function persist(file, data) {
+  const prev = persistQueues.get(file) || Promise.resolve()
+  const next = prev.then(() => fs.writeFile(p(file), JSON.stringify(data, null, 2)))
+  persistQueues.set(file, next.catch(() => {}))
+  return next
 }
 
 async function saveInventories() { await persist('user_inventory.json', state.inventories) }

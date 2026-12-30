@@ -27,104 +27,157 @@ function updatePity(pity, rarity) {
 
 function pickRandom(arr) { return arr[Math.floor(Math.random() * arr.length)] }
 
+function poolOf(banner, rarity) {
+  return Array.isArray(banner && banner[rarity]) ? banner[rarity] : []
+}
+
 function getAvailable(names) {
+  if (!Array.isArray(names)) return []
   return names.filter(n => {
     const c = store.state.characterData[n]
     return c && (c.stock === undefined || c.stock > 0)
   })
 }
 
-function getNewChars(names, userId, rarity) {
-  const inv = store.state.inventories[userId]
-  if (!inv || !inv[rarity]) return names
-  return names.filter(n => !inv[rarity].includes(n))
+// `extraOwned` evita repetir cartas dentro de UNA MISMA multi-tirada: el
+// inventario todavía no se actualizó cuando se resuelve la tirada #2.
+function isOwned(userId, rarity, name, extraOwned) {
+  if (extraOwned && extraOwned.has(name)) return true
+  const arr = store.state.inventories[userId] && store.state.inventories[userId][rarity]
+  return Array.isArray(arr) && arr.includes(name)
 }
 
-function selectCharacter(rarity, userId) {
+function getNewChars(names, userId, rarity, extraOwned) {
+  if (!Array.isArray(names)) return []
+  return names.filter(n => !isOwned(userId, rarity, n, extraOwned))
+}
+
+function validChars(names) {
+  if (!Array.isArray(names)) return []
+  return names.filter(n => !!store.state.characterData[n])
+}
+
+function selectCharacter(rarity, userId, extraOwned = null) {
   const sd = store.state
   let pool
   let bannerSource = 'standard'
 
   if (rarity === '3_star') {
-    pool = sd.standardBanner['3_star']
+    pool = poolOf(sd.standardBanner, '3_star')
   } else if (rarity === '4_star') {
-    const bp = store.state.gachaConfig.gacha_rules?.banner_selection_probabilities?.['4_star_and_above']
+    const bp = sd.gachaConfig.gacha_rules?.banner_selection_probabilities?.['4_star_and_above']
     const seasonalProb = bp?.seasonal_banner ?? 0.4
     const isSeasonal = Math.random() < seasonalProb
-    pool = isSeasonal ? sd.seasonalBanner['4_star'] : sd.standardBanner['4_star']
+    pool = isSeasonal ? poolOf(sd.seasonalBanner, '4_star') : poolOf(sd.standardBanner, '4_star')
     bannerSource = isSeasonal ? 'seasonal' : 'standard'
   } else if (rarity === '5_star') {
-    const bp = store.state.gachaConfig.gacha_rules?.banner_selection_probabilities?.['4_star_and_above']
+    const bp = sd.gachaConfig.gacha_rules?.banner_selection_probabilities?.['4_star_and_above']
     const seasonalProb = bp?.seasonal_banner ?? 0.5
     const won5050 = Math.random() < seasonalProb
+    const seasonal = poolOf(sd.seasonalBanner, '5_star')
+    const standard = poolOf(sd.standardBanner, '5_star')
+    const preferred = won5050 ? seasonal : standard
+    const fallback = won5050 ? standard : seasonal
     bannerSource = won5050 ? 'seasonal' : 'standard'
-    pool = won5050 ? sd.seasonalBanner['5_star'] : sd.standardBanner['5_star']
 
-    if (won5050) {
-      const newAvail = getNewChars(getAvailable(pool), userId, '5_star')
-      if (newAvail.length > 0) {
-        const pick = sd.characterData[pickRandom(newAvail)]
-        if (pick) return pick
-      }
-      console.log('[ENGINE] User has all seasonal 5-stars, falling back to standard')
-      pool = sd.standardBanner['5_star']
-    }
+    const availPreferred = getAvailable(preferred)
+    const availFallback = getAvailable(fallback)
 
-    const newAvail = getNewChars(getAvailable(pool), userId, '5_star')
-    if (newAvail.length > 0) {
-      return sd.characterData[pickRandom(newAvail)]
-    }
-    return null
+    // 1) personaje 5⭐ nuevo en el banner ganado; 2) nuevo en el otro banner.
+    const newPreferred = getNewChars(availPreferred, userId, rarity, extraOwned)
+    if (newPreferred.length > 0) return sd.characterData[pickRandom(newPreferred)]
+    const newFallback = getNewChars(availFallback, userId, rarity, extraOwned)
+    if (newFallback.length > 0) return sd.characterData[pickRandom(newFallback)]
+
+    // 3) no quedan 5⭐ nuevos: duplicado controlado. NO consume stock, así el
+    // pity garantizado nunca se atasca en 89/90. Se prefiere el banner ganado.
+    const allPreferred = validChars(preferred)
+    const allFallback = validChars(fallback)
+    const dupPool = availPreferred.length > 0 ? availPreferred
+      : availFallback.length > 0 ? availFallback
+      : allPreferred.length > 0 ? allPreferred
+      : allFallback
+    if (dupPool.length > 0) return sd.characterData[pickRandom(dupPool)]
+    return null // no hay ningún 5⭐ configurado: la tirada se reporta como fallida
   }
 
   if (!pool || pool.length === 0) {
-    pool = sd.standardBanner[rarity]
+    pool = poolOf(sd.standardBanner, rarity)
+    bannerSource = 'standard'
     if (!pool || pool.length === 0) return null
   }
 
   let avail = getAvailable(pool)
   if (avail.length === 0 && bannerSource === 'seasonal') {
-    avail = getAvailable(sd.standardBanner[rarity])
+    avail = getAvailable(poolOf(sd.standardBanner, rarity))
   }
+  if (avail.length === 0) avail = validChars(pool) // stock agotado: se puede duplicar
   if (avail.length === 0) return null
 
   return sd.characterData[pickRandom(avail)] || null
 }
 
+// Resuelve `count` tiradas de forma atómica desde el punto de vista del
+// llamador: nunca lanza, devuelve cuántas fallaron para reembolsar exactamente
+// esa cantidad de llaves, y agrupa la persistencia en un solo punto.
+async function performPulls(userId, count = 1) {
+  const results = []
+  const reasons = []
+  let failed = 0
+  const ownedThisBatch = {
+    '3_star': new Set(), '4_star': new Set(), '5_star': new Set(),
+  }
+  const total = Math.max(0, Number(count) || 0)
+
+  for (let i = 0; i < total; i++) {
+    try {
+      const pity = store.getPity(userId)
+      const rarity = selectRarity(pity)
+      const char = selectCharacter(rarity, userId, ownedThisBatch[rarity])
+
+      if (!char) {
+        failed++
+        reasons.push(`sin personajes ${rarity} disponibles`)
+        continue
+      }
+
+      const ownedInInventory = (store.state.inventories[userId]?.[rarity] || []).includes(char.name)
+      const pickedThisBatch = ownedThisBatch[rarity].has(char.name)
+      const isNew = !ownedInInventory && !pickedThisBatch
+
+      if (isNew) {
+        ownedThisBatch[rarity].add(char.name)
+        if (char.stock !== undefined && char.stock > 0) {
+          const newStock = Math.max(0, char.stock - 1)
+          char.stock = newStock // el engine usa la misma referencia de characterData
+          try {
+            await store.setStock(char.name, newStock)
+          } catch (e) {
+            // Un fallo de disco no debe costarle la tirada ni las llaves al usuario.
+            console.warn('[ENGINE] No se pudo persistir stock de', char.name + ':', e.message)
+          }
+        }
+      }
+
+      updatePity(pity, rarity)
+      results.push({ ...char, rarity, image_url: store.normalizeImageUrl(char.image_url) })
+    } catch (e) {
+      failed++
+      reasons.push(e.message)
+      console.error('[ENGINE] Pull fallido:', e.message)
+    }
+  }
+
+  return { results, failed, reasons }
+}
+
+// Wrappers compatibles con los callers anteriores.
 async function performPull(userId) {
-  const pity = store.getPity(userId)
-  const rarity = selectRarity(pity)
-  const char = selectCharacter(rarity, userId)
-  if (!char) return null
-
-  // track stock decrement (source of truth: gacha_temporadas.json via stockMap)
-  const isNew = !store.state.inventories[userId]?.[rarity]?.includes(char.name)
-  if (isNew && char.stock !== undefined && char.stock > 0) {
-    const newStock = Math.max(0, char.stock - 1)
-    await store.setStock(char.name, newStock)
-    char.stock = newStock
-  }
-
-  updatePity(pity, rarity)
-  // ponytail: no save here — addCharacters handles the final persist
-  // this avoids a crash window where pity is updated but character is lost
-
-  const result = {
-    ...char,
-    rarity,
-    image_url: store.normalizeImageUrl(char.image_url),
-  }
-  console.log('[ENGINE] Pull:', result.name, '(' + rarity + ')')
-  return result
+  return (await performPulls(userId, 1)).results[0] || null
 }
 
 async function performMultiPull(userId) {
-  const results = []
-  for (let i = 0; i < 10; i++) {
-    const c = await performPull(userId)
-    if (c) results.push(c)
-  }
-  return results
+  return (await performPulls(userId, 10)).results
 }
 
-module.exports = { performPull, performMultiPull, selectRarity }
+module.exports = { performPull, performMultiPull, performPulls, selectRarity }

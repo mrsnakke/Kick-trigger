@@ -1,8 +1,6 @@
 const express = require('express')
 const http = require('http')
 const path = require('path')
-const fs = require('fs')
-const { spawn } = require('child_process')
 const os = require('os')
 
 // -- Colorear [TAGS] en consola --
@@ -61,6 +59,7 @@ const sevenTv = require('./modules/7tv')
 const profile = require('./modules/profile')
 const chatwidgetConfig = require('./modules/chatwidget-config')
 const platforms = require('./modules/platforms')
+const voiceChat = require('./modules/triggers/voice-chat')
 
 const app = express()
 const server = http.createServer(app)
@@ -193,41 +192,8 @@ app.get('/api/vtuber/stats', vtuber.handleStreamStats)
 app.get('/api/vtuber/actions', vtuber.handleActionAudit)
 
 // -- Voice Chat (voz privada → Grim → TTS) --
-app.get('/api/voice-chat/status', (_req, res) => {
-  let sent = false
-  const send = (data) => { if (!sent) { sent = true; res.json(data) } }
-  const req = http.get('http://127.0.0.1:8000/', { timeout: 2000 }, () => {
-    send({ ok: true, running: true, port: 8000 })
-  })
-  req.on('error', () => send({ ok: true, running: false, port: 8000 }))
-  req.on('timeout', () => { req.destroy(); send({ ok: true, running: false, port: 8000 }) })
-})
-app.post('/api/voice-chat/ask', express.json(), async (req, res) => {
-  const { text } = req.body || {}
-  if (!text || typeof text !== 'string') return res.status(400).json({ ok: false, error: 'text requerido' })
-  console.log('[VOICE-CHAT] Voz recibida:', text.slice(0, 80))
-  sse.broadcast({ type: 'voice-chat', _source: 'voice-chat', direction: 'user', content: text })
-  try {
-    const result = await vtuber.processMessage('Streamowner', text, true, null, true)
-    if (result.error) return res.status(500).json({ ok: false, error: result.error })
-    sse.broadcast({ type: 'voice-chat', _source: 'voice-chat', direction: 'bot', content: result.text })
-    res.json({ ok: true, text: result.text })
-  } catch (err) {
-    console.error('[VOICE-CHAT] Error:', err.message)
-    res.status(500).json({ ok: false, error: err.message })
-  }
-})
-
-// Proxy audio recording → Python /ask (evita CORS)
-app.post('/api/voice-chat/ask-recording', (req, res) => {
-  const proxyReq = http.request(`http://127.0.0.1:8000/ask`, { method: 'POST', headers: { 'content-type': req.headers['content-type'], 'content-length': req.headers['content-length'] }, timeout: 30000 }, (proxyRes) => {
-    let body = ''; proxyRes.on('data', c => body += c); proxyRes.on('end', () => {
-      res.status(proxyRes.statusCode).set('Content-Type', 'application/json').end(body)
-    })
-  })
-  proxyReq.on('error', (e) => { console.error('[VOZ] Proxy error:', e.message); res.status(502).json({ error: e.message }) })
-  req.pipe(proxyReq)
-})
+// Encendido manual desde el dashboard: no levanta Python al iniciar el backend.
+app.use('/api/voice-chat', voiceChat.router)
 
 // -- Event Actions --
 app.get('/api/event-actions/config', eventActions.handleGetConfig)
@@ -361,82 +327,10 @@ server.listen(config.PORT, async () => {
   // Último módulo en iniciar: el fight server (proceso hijo en :3001)
   fighting.init()
 
-  // -- Voice Chat (Python VOz server, auto-start) --
-  ;(() => {
-    const VOZ_ROOT = path.join(__dirname, 'modules/triggers', 'VOz')
-    const VOZ_PORT = 8000
-    let vozChild = null
-    let vozAttempts = 0
-    const VOZ_MAX = 3
-
-    function spawnVoz() {
-      if (vozChild || vozAttempts >= VOZ_MAX) return
-      const req = http.get(`http://127.0.0.1:${VOZ_PORT}/`, { timeout: 2000 }, () => {
-        console.log(`[VOZ] Ya corriendo en :${VOZ_PORT}`)
-      })
-      req.on('error', () => {
-        const venvPy = path.join(VOZ_ROOT, 'venv', 'Scripts', 'python.exe')
-        const py = fs.existsSync(venvPy) ? venvPy : 'python'
-        vozAttempts++
-        const vozLog = path.join(__dirname, 'logs', 'voz.log')
-        let vozOut = 'ignore'
-        try {
-          fs.mkdirSync(path.dirname(vozLog), { recursive: true })
-          vozOut = fs.openSync(vozLog, 'a')
-        } catch {}
-        console.log(`[VOZ] Arrancando voice-chat en :${VOZ_PORT} (intento ${vozAttempts}/${VOZ_MAX})`)
-        vozChild = spawn(py, ['-m', 'uvicorn', 'server:app', '--host', '127.0.0.1', '--port', String(VOZ_PORT)], {
-          cwd: VOZ_ROOT,
-          detached: true,
-          stdio: ['ignore', vozOut, vozOut],
-        })
-        vozChild.unref()
-        vozChild.on('exit', (code) => {
-          if (typeof vozOut === 'number') try { fs.closeSync(vozOut) } catch {}
-          console.log(`[VOZ] Proceso Python terminó (code ${code}). Log: ${vozLog}`)
-          vozChild = null
-          if (code !== 0 && code !== null && vozAttempts < VOZ_MAX) {
-            setTimeout(spawnVoz, 5000)
-          }
-        })
-      })
-      req.on('timeout', () => { req.destroy(); console.log(`[VOZ] Ya corriendo en :${VOZ_PORT}`) })
-    }
-
-    process.on('exit', () => { if (vozChild) try { vozChild.kill() } catch {} })
-    spawnVoz()
-
-    // -- Hotkey global '+' detectado en Node.js via GetAsyncKeyState --
-    try {
-      const koffi = require('koffi')
-      const user32 = koffi.load('user32.dll')
-      const GetAsyncKeyState = user32.func('short GetAsyncKeyState(int vKey)')
-      const VK_OEM_PLUS = 0xBB
-      const VK_ADD = 0x6B
-      let wasDown = false
-      function pollHotkey() {
-        const down = !!(GetAsyncKeyState(VK_OEM_PLUS) & 0x8000) || !!(GetAsyncKeyState(VK_ADD) & 0x8000)
-        if (down && !wasDown) {
-          wasDown = true
-          sse.broadcast({ type: 'voice-recording', _source: 'voice-chat', direction: 'start' })
-          const r = http.request(`http://127.0.0.1:${VOZ_PORT}/hotkey`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, timeout: 2000 })
-          r.on('error', () => {})
-          r.end(JSON.stringify({ event: 'start' }))
-        } else if (!down && wasDown) {
-          wasDown = false
-          sse.broadcast({ type: 'voice-recording', _source: 'voice-chat', direction: 'stop' })
-          const r = http.request(`http://127.0.0.1:${VOZ_PORT}/hotkey`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, timeout: 2000 })
-          r.on('error', () => {})
-          r.end(JSON.stringify({ event: 'stop' }))
-        }
-        setTimeout(pollHotkey, 50)
-      }
-      pollHotkey()
-      console.log('[VOZ] Hotkey global + activo (GetAsyncKeyState)')
-    } catch (e) {
-      console.warn('[VOZ] No se pudo activar hotkey global:', e.message)
-    }
-  })()
+  // -- Voice Chat (Python VOz server) --
+  // Apagado por defecto: solo detecta si ya estaba corriendo y engancha el hotkey.
+  // El arranque real lo hace el botón "Iniciar Voice Chat" del dashboard.
+  voiceChat.init()
 
   console.log(`\n  Abrí http://localhost:${config.PORT} en tu navegador\n`)
 })

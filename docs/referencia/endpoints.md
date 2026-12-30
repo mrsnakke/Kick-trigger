@@ -63,6 +63,18 @@ de los **módulos** son routers montados bajo su sub-path.
 | `/api/vtuber/vts/params` | GET | Parámetros del modelo |
 | `/api/vtuber/vts/param` | POST | Inyectar valor a parámetro |
 
+## Voice Chat (montado en `/api/voice-chat`)
+
+| Ruta | Método | Descripción |
+|---|---|---|
+| `/api/voice-chat/start` | POST | Inicia manualmente el servidor Python VOz (Whisper) en `:8000` |
+| `/api/voice-chat/stop` | POST | Detiene el servidor Python VOz (propio o iniciado a mano) |
+| `/api/voice-chat/status` | GET | `{ running, starting, managed, port, pid, lastError }` |
+| `/api/voice-chat/ask` | POST | Envía texto a Grim (sin chat, solo TTS) |
+| `/api/voice-chat/ask-recording` | POST | Proxy de audio hacia Python `/ask` |
+
+Por defecto Voice Chat está apagado: el backend no levanta Python al arrancar.
+
 ## Event Actions (montado en `/api/event-actions`)
 
 | Ruta | Método | Descripción |

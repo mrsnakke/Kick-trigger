@@ -17,20 +17,84 @@ function isMod(sender) {
   return sender?.identity?.badges?.some(b => b.type === 'moderator' || b.type === 'broadcaster') || false
 }
 
-// keep a Set of userId+date who claimed daily to avoid double-claim
-// ponytail: Set in memory, resets on restart. Fine for now.
-const dailyClaims = new Set()
+// ─── daily: reclamo persistente (antes era un Set en memoria y se podía
+// reclamar dos veces reiniciando el backend) ───
+function dailyClaimKey() {
+  return `daily:${new Date().toISOString().slice(0, 10)}`
+}
 
-function dailyKey(userId) {
-  const today = new Date().toISOString().slice(0, 10)
-  const key = `${userId}:${today}`
-  if (dailyClaims.has(key)) return false
-  dailyClaims.add(key)
-  return true
+async function claimDaily(userId, userName) {
+  const u = store.getUser(userId)
+  u.claims = u.claims || {}
+  const key = dailyClaimKey()
+  if (u.claims[key]) return false
+
+  // Marcar antes del await para que dos mensajes idénticos no den llaves dos veces.
+  u.claims[key] = new Date().toISOString()
+  try {
+    await inventory.addKeys(userId, DAILY_KEYS, userName)
+    return true
+  } catch (e) {
+    delete u.claims[key]
+    await store.saveInventories().catch(() => {})
+    throw e
+  }
 }
 
 // ─── per-user pull lock (prevents race condition on rapid !pull) ───
 const userLocks = new Set()
+
+// Único punto donde se ejecutan !pull/!single/!tirada y !multi/!x10.
+// Cobra las llaves, resuelve las tiradas, devuelve SOLO las que fallaron y
+// guarda inventario + pity una sola vez. Ninguna excepción escapa al caller.
+async function runPull(userId, userName, count) {
+  const isSingle = count === 1
+  if (userLocks.has(userId)) {
+    reply(`@${userName} espera a que termine tu tirada anterior.`)
+    return
+  }
+  if (inventory.getKeys(userId) < count) {
+    reply(isSingle
+      ? `@${userName} no tienes 🔑 llaves. Usa !daily para reclamar.`
+      : `@${userName} necesitas ${count} 🔑 llaves para multi-tirada.`)
+    return
+  }
+
+  userLocks.add(userId)
+  try {
+    await inventory.spendKeys(userId, count)
+    const { results, failed } = await engine.performPulls(userId, count)
+    if (failed > 0) await inventory.addKeys(userId, failed)
+    await inventory.addCharacters(userId, results, userName)
+
+    const refund = failed > 0 ? ` (${failed} fallida(s), llave(s) devuelta(s))` : ''
+    if (results.length === 0) {
+      reply(`@${userName} error al realizar la tirada.${refund}`)
+      return
+    }
+
+    broadcast({
+      event: 'gacha_wish',
+      data: isSingle
+        ? { pull_type: 'single', userId, userName, character: results[0] }
+        : { pull_type: 'multi', userId, userName, characters: results },
+    })
+
+    if (isSingle) {
+      const c = results[0]
+      reply(c.rarity === '5_star'
+        ? `🎉 @${userName} tiró ${c.name} (5⭐)!${refund}`
+        : `@${userName} obtuviste ${c.name} (${c.rarity.replace('_star', '⭐')})${refund}`)
+    } else {
+      const high = results.filter(c => c.rarity === '5_star')
+      reply(high.length > 0
+        ? `🎉 @${userName} multi-tirada! Obtuviste ${high.length} 5⭐: ${high.map(c => c.name).join(', ')}${refund}`
+        : `@${userName} multi-tirada completada. Revisa !inventario${refund}`)
+    }
+  } finally {
+    userLocks.delete(userId)
+  }
+}
 
 // ─── global redemption queue (serializes pulls) ───
 const redemptionQueue = []
@@ -51,32 +115,17 @@ async function processRedemptionQueue() {
 }
 
 async function handleRedemption(payload, userId, userName, rewardTitle) {
-  let characters = []
-  let pullType = 'single'
+  const isMulti = rewardTitle.includes('multi') || rewardTitle.includes('x10')
+  const usesKeys = rewardTitle.includes('key') || rewardTitle.includes('llave')
+  const count = isMulti ? 10 : 1
+  const pullType = isMulti ? 'multi' : 'single'
 
-  if (rewardTitle.includes('multi') || rewardTitle.includes('x10')) {
-    if (rewardTitle.includes('key') || rewardTitle.includes('llave')) {
-      await inventory.spendKeys(userId, 10)
-    }
-    characters = await engine.performMultiPull(userId)
-    pullType = 'multi'
-    if (characters.length === 0 && (rewardTitle.includes('key') || rewardTitle.includes('llave'))) {
-      await inventory.addKeys(userId, 10) // refund keys if all pulls failed
-    }
-  } else {
-    if (rewardTitle.includes('key') || rewardTitle.includes('llave')) {
-      await inventory.spendKeys(userId, 1)
-    }
-    const c = await engine.performPull(userId)
-    if (c) characters = [c]
-    else if (rewardTitle.includes('key') || rewardTitle.includes('llave')) {
-      await inventory.addKeys(userId, 1) // refund keys if pull failed
-    }
-    pullType = 'single'
-  }
+  if (usesKeys) await inventory.spendKeys(userId, count)
+  const { results: characters, failed } = await engine.performPulls(userId, count)
+  if (usesKeys && failed > 0) await inventory.addKeys(userId, failed)
 
   if (characters.length === 0) {
-    reply(`@${userName} error al realizar la tirada.`)
+    reply(`@${userName} error al realizar la tirada.${failed ? ` (${failed} llave(s) devuelta(s))` : ''}`)
     return
   }
 
@@ -118,9 +167,50 @@ function findCharacterByName(name) {
   return key ? { key, char: store.state.characterData[key] } : null
 }
 
-// send a reply to chat
+// ─── chat message chunking ───
+// Kick/Twitch aceptan 500 caracteres y YouTube 200. Dejamos margen para que un
+// inventario o una lista de personajes grande nunca haga fallar el envío.
+const CHAT_SAFE_LIMIT = 450
+const YOUTUBE_SAFE_LIMIT = 190
+const SPLIT_SEPARATORS = ['  ｜  ', ' ｜ ', ' | ', ', ', ' ']
+
+function messageLimit() {
+  return bus.origin() === 'youtube' ? YOUTUBE_SAFE_LIMIT : CHAT_SAFE_LIMIT
+}
+
+function chunkMessage(text, max = messageLimit()) {
+  const msg = String(text ?? '')
+  if (!msg) return []
+  if (msg.length <= max) return [msg]
+
+  const chunks = []
+  let rem = msg
+  while (rem.length > max) {
+    // Cortar preferentemente en un separador natural para no partir nombres.
+    let cut = -1
+    for (const sep of SPLIT_SEPARATORS) {
+      const idx = rem.lastIndexOf(sep, max)
+      if (idx > cut) cut = idx
+    }
+    if (cut <= 0) cut = max
+
+    const chunk = rem.slice(0, cut).trimEnd()
+    if (chunk) chunks.push(chunk)
+    rem = rem.slice(cut).replace(/^\s+/, '')
+    // Quitar el separador que quedó al inicio del siguiente trozo.
+    if (rem.startsWith('｜')) rem = rem.replace(/^｜\s*/, '')
+    else if (rem.startsWith('|')) rem = rem.replace(/^\|\s*/, '')
+    else if (rem.startsWith(',')) rem = rem.replace(/^,\s*/, '')
+  }
+  if (rem) chunks.push(rem)
+  return chunks
+}
+
+// send a reply to chat (parte automáticamente los mensajes largos)
 async function reply(msg) {
-  try { await sendAsBot(msg) } catch (e) { console.error('[CMDS] Failed to send chat message:', e.message) }
+  for (const chunk of chunkMessage(msg)) {
+    try { await sendAsBot(chunk) } catch (e) { console.error('[CMDS] Failed to send chat message:', e.message) }
+  }
 }
 
 // ─── eventos de temporada (Halloween, Navidad, ...) ───
@@ -175,18 +265,6 @@ function findUserByName(name) {
 
 async function expireTradesIfNeeded() {
   if (trades.expireTrades()) await store.saveTrades()
-}
-
-function replyChunks(msg, max = 460) {
-  if (msg.length <= 480) { reply(msg); return }
-  let rem = msg
-  while (rem.length > 0) {
-    if (rem.length <= max) { reply(rem); break }
-    let cut = rem.lastIndexOf(' ', max)
-    if (cut === -1) cut = max
-    reply(rem.slice(0, cut))
-    rem = rem.slice(cut + 1)
-  }
 }
 
 function tradeLine(t, viewerId) {
@@ -258,9 +336,16 @@ bus.on('chat.message.sent', async (data) => {
 
     switch (cmd) {
       case 'daily': {
-        if (!dailyKey(userId)) { reply(`@${userName} ya reclamaste tus llaves hoy!`); return }
-        await inventory.addKeys(userId, DAILY_KEYS, userName)
-        reply(`@${userName} recibiste ${DAILY_KEYS} 🔑 llaves del daily!`)
+        try {
+          if (!(await claimDaily(userId, userName))) {
+            reply(`@${userName} ya reclamaste tus llaves hoy!`)
+          } else {
+            reply(`@${userName} recibiste ${DAILY_KEYS} 🔑 llaves del daily!`)
+          }
+        } catch (e) {
+          console.error('[CMDS] Daily error:', e.message)
+          reply(`@${userName} no pude entregarte las llaves. Probá de nuevo.`)
+        }
         break
       }
 
@@ -269,11 +354,11 @@ bus.on('chat.message.sent', async (data) => {
       case 'inv': {
         const texts = inventory.getInventoryText(userId)
         for (const text of texts) {
-          reply(`@${userName} ${text}`)
+          await reply(`@${userName} ${text}`)
         }
         const { sent, received } = trades.getTradesForPlayer(userId)
         const pending = [...sent, ...received].filter(t => t.status === 'pending').length
-        if (pending > 0) reply(`@${userName} 📬 Tienes ${pending} trade(s) pendiente(s). Usa !trades`)
+        if (pending > 0) await reply(`@${userName} 📬 Tienes ${pending} trade(s) pendiente(s). Usa !trades`)
         break
       }
 
@@ -304,53 +389,13 @@ bus.on('chat.message.sent', async (data) => {
       case 'pull':
       case 'single':
       case 'tirada': {
-        if (userLocks.has(userId)) { reply(`@${userName} espera a que termine tu tirada anterior.`); break }
-        if (inventory.getKeys(userId) < 1) { reply(`@${userName} no tienes 🔑 llaves. Usa !daily para reclamar.`); break }
-        userLocks.add(userId)
-        try {
-          await inventory.spendKeys(userId, 1)
-          const c = await engine.performPull(userId)
-          if (!c) {
-            await inventory.addKeys(userId, 1) // refund keys if pull failed
-            reply(`@${userName} error al realizar la tirada. Llaves devueltas.`)
-            break
-          }
-          await inventory.addCharacters(userId, [c], userName)
-          broadcast({ event: 'gacha_wish', data: { pull_type: 'single', userId, userName, character: c } })
-          if (c.rarity === '5_star') {
-            reply(`🎉 @${userName} tiró ${c.name} (5⭐)!`)
-          } else {
-            reply(`@${userName} obtuviste ${c.name} (${c.rarity.replace('_star', '⭐')})`)
-          }
-        } finally {
-          userLocks.delete(userId)
-        }
+        await runPull(userId, userName, 1)
         break
       }
 
-case 'multi':
+      case 'multi':
       case 'x10': {
-        if (userLocks.has(userId)) { reply(`@${userName} espera a que termine tu tirada anterior.`); break }
-        if (inventory.getKeys(userId) < 10) { reply(`@${userName} necesitas 10 🔑 llaves para multi-tirada.`); break }
-        userLocks.add(userId)
-        try {
-          await inventory.spendKeys(userId, 10)
-          const chars = await engine.performMultiPull(userId)
-          if (chars.length === 0) {
-            await inventory.addKeys(userId, 10) // refund keys if all pulls failed
-            reply(`@${userName} error al realizar la tirada. Llaves devueltas.`)
-            break
-          }
-          await inventory.addCharacters(userId, chars, userName)
-          broadcast({ event: 'gacha_wish', data: { pull_type: 'multi', userId, userName, characters: chars } })
-          const high = chars.filter(x => x.rarity === '5_star')
-          const msg = high.length > 0
-            ? `🎉 @${userName} multi-tirada! Obtuviste ${high.length} 5⭐: ${high.map(x => `${x.name}`).join(', ')}`
-            : `@${userName} multi-tirada completada. Revisa !inventario`
-          reply(msg)
-        } finally {
-          userLocks.delete(userId)
-        }
+        await runPull(userId, userName, 10)
         break
       }
 
@@ -422,7 +467,7 @@ case 'multi':
           reply(`@${userName} no tienes trades pendientes. Usa !trade para ver cómo tradear.`)
           break
         }
-        replyChunks(`@${userName} 📬 Trades pendientes: ${pending.map(t => tradeLine(t, userId)).join(' ｜ ')}`)
+        await reply(`@${userName} 📬 Trades pendientes: ${pending.map(t => tradeLine(t, userId)).join(' ｜ ')}`)
         break
       }
 
@@ -552,7 +597,16 @@ case 'multi':
         const cfg = store.state.gachaConfig
         if (!cfg.gacha_rules) cfg.gacha_rules = {}
         if (!cfg.gacha_rules.rarity_probabilities) cfg.gacha_rules.rarity_probabilities = {}
-        cfg.gacha_rules.rarity_probabilities[rarity] = val
+        const probs = cfg.gacha_rules.rarity_probabilities
+        const old = probs[rarity]
+        probs[rarity] = val
+        const sum = Object.values(probs).reduce((a, b) => (Number(b) || 0) + a, 0)
+        if (Math.abs(sum - 1) > 0.0001) {
+          if (old === undefined) delete probs[rarity]
+          else probs[rarity] = old
+          reply(`@${userName} las probabilidades deben sumar 1 (ahora dan ${sum.toFixed(3)}).`)
+          break
+        }
         await store.saveGachaConfig()
         reply(`@${userName} prob ${rarity} = ${val}`)
         break
@@ -606,7 +660,10 @@ case 'multi':
           if (!found5) { reply(`@${userName} personaje no existe.`); break }
           const charName5 = found5.key
           for (const s of store.state.seasonData.seasons) s.characters = s.characters.filter(c => c.name !== charName5)
-          store.state.seasonalBanner['5_star'] = (store.state.seasonalBanner['5_star'] || []).filter(c => c !== charName5)
+          // Quitar de TODAS las rarezas (un 4⭐ no debe borrarse del array de 5⭐).
+          for (const r of Object.keys(store.state.seasonalBanner)) {
+            store.state.seasonalBanner[r] = (store.state.seasonalBanner[r] || []).filter(c => c !== charName5)
+          }
           await store.saveBanner('seasonal')
           reply(`@${userName} ${charName5} quitado de seasonal`)
         } else {
@@ -803,28 +860,10 @@ case 'multi':
       }
 
       case 'lista': {
-        function sendChunks(msg) {
-          if (msg.length <= 480) { reply(msg); return }
-          const chunks = []
-          let rem = msg
-          while (rem.length > 0) {
-            const target = 460
-            if (rem.length <= target) { chunks.push(rem); break }
-            let cut = rem.lastIndexOf(' ', target)
-            if (cut === -1) cut = target
-            chunks.push(rem.slice(0, cut))
-            rem = rem.slice(cut + 1)
-          }
-          for (let i = 0; i < chunks.length; i++) {
-            const s = chunks.length > 1 ? ` (parte ${i + 1}/${chunks.length})` : ''
-            reply(chunks[i] + s)
-          }
-        }
-
         const std = store.state.standardBanner
         const std4 = (std['4_star'] || []).join(', ')
         const std5 = (std['5_star'] || []).join(', ')
-        sendChunks(`@${userName} 📋 4⭐: ${std4} | 5⭐: ${std5}`)
+        await reply(`@${userName} 📋 4⭐: ${std4} | 5⭐: ${std5}`)
 
         function hasStock(name) {
           const s = store.getStock(name)
@@ -838,13 +877,13 @@ case 'multi':
         const sea4 = (sea['4_star'] || []).filter(hasStock)
         const sea5 = (sea['5_star'] || []).filter(hasStock)
         if (sea4.length + sea5.length === 0) {
-          reply(`@${userName} No hay personajes promocionales disponibles de momento.`)
+          await reply(`@${userName} No hay personajes promocionales disponibles de momento.`)
         } else {
           const parts = []
           if (sea4.length) parts.push(`4⭐: ${sea4.join(', ')}`)
           if (sea5.length) parts.push(`5⭐: ${sea5.join(', ')}`)
 
-          sendChunks(`@${userName} 🎉 Promocional: ${parts.join(' | ')}`)
+          await reply(`@${userName} 🎉 Promocional: ${parts.join(' | ')}`)
         }
         break
       }

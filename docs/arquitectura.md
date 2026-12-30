@@ -54,6 +54,7 @@ kick-backend/
 │       ├── strinova-app/        #   Ruleta Strinova + overlay OBS
 │       ├── fighting/           #   Trigger: levanta fighting-Chat (app de peleas) + glue de chat
 │       ├── fighting-Chat/      #   App independiente de peleas 1v1 (proceso hijo en :3001)
+│       ├── voice-chat/         #   Router + arranque manual del VOz (Whisper) y hotkey global
 │       └── "iA Vision"/         #   ★ Librería INTERNA (screenshot + visión AI).
 │                                #     NO es un router; la usa vtuber-ai.
 │

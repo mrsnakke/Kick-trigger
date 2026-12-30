@@ -96,10 +96,13 @@ Soporta **dos cuentas independientes**: la principal (usuario/streamer) y el **b
 2. **POST** → valida:
    - Cabeceras `kick-event-signature`, `kick-event-message-id`, `kick-event-message-timestamp`.
    - Timestamp dentro de ±5 min.
-   - Dedup por `message-id` (ventana de 10 min).
-   - Firma RSA-SHA256 contra la clave pública de Kick (hardcodeada + refresh dinámico)
-     → si falla, refresca la clave y devuelve 401.
+   - Firma RSA-SHA256 contra la clave pública de Kick. Si falla, refresca la clave
+     (máx. 1 intento cada 10 s) y reintenta la verificación en el mismo request.
+   - Dedup por `message-id` (ventana de 10 min) **solo después** de verificar la firma,
+     para que un reintento tras una firma inválida no se pierda como "Duplicado".
 3. Válido → `eventBus.emit(evType, { payload: req.body, ts })` y `sse.broadcast(...)`.
+
+La clave pública se refresca al arrancar, cada 24 h y ante firma inválida.
 
 El `evType` viene de la cabecera `Kick-Event-Type` (ej. `chat.message.sent`), por lo que
 **cualquier** evento de Kick se re-emite al bus con su nombre.

@@ -4,29 +4,55 @@ const eventBus = require('../lib/event-bus')
 const state = require('../lib/state')
 const sse = require('./sse')
 
-// ponytail: hardcodeada, refresh dinámico si falla verificación
+// Fallback: se refresca al arrancar, cada 24h y ante una firma inválida.
 let kickPublicKey = `-----BEGIN PUBLIC KEY-----
-MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAq/+l1WnlRrGSolDMA+A8
-6rAhMbQGmQ2SapVcGM3zq8ANXjnhDWocMqfWcTd95btDydITa10kDvHzw9WQOqp2
-MZI7ZyrfzJuz5nhTPCiJwTwnEtWft7nV14BYRDHvlfqPUaZ+1KR4OCaO/wWIk/rQ
-L/TjY0M70gse8rlBkbo2a8rKhu69RQTRsoaf4DVhDPEeSeI5jVrRDGAMGL3cGuyY
-6CLKGdjVEM78g3JfYOvDU/RvfqD7L89TZ3iN94jrmWdGz34JNlEI5hqK8dd7C5EF
-BEbZ5jgB8s8ReQV8H+MkuffjdAj3ajDDX3DOJMIut1lBrUVD1AaSrGCKHooWoL2e
-twIDAQAB
+MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA0C0tthITvk/EjIxCGCko
+YrxM7eqP4GDnUyP4BnfgJ9yaHqniNfraxTKeRv7TGkOOZviow2zcx/YP9waURfHd
+cZOHU+EKA3lSFdMpezLiDGaym+FxR0iXAFZXE9VBdCCOyBeK81/m3mGScGVBNumt
+6pGCZYU9DCn5oqnC6RC5pUnlHnJp+TOXW6z8Silr4Y81a/66b0FAJ6EGUVXmXXgP
+FXQRTmJcLM4EgCXfNXLwExzr2MtowBwp5PYD6Usl7uZcnMIPutPdXJ0JnvqrztFC
+QTvrGMxzKLKLcKQTG159jfHGJ4wKSeenvwXN8jaVJAtW7wRAooRRT8Kho7Axe8jp
+qQIDAQAB
 -----END PUBLIC KEY-----`
 
-async function fetchPublicKey() {
+const KEY_REFRESH_MS = 24 * 60 * 60 * 1000
+const KEY_RETRY_MS = 10 * 1000
+let lastKeyRefreshAt = 0
+
+async function fetchPublicKey({ force = false, silent = false } = {}) {
+  const now = Date.now()
+  // Evita que un endpoint público pueda disparar fetches continuos a Kick.
+  if (force && lastKeyRefreshAt && now - lastKeyRefreshAt < KEY_RETRY_MS) return false
+
   try {
-    const resp = await fetch('https://api.kick.com/public/v1/public-key')
+    const resp = await fetch('https://api.kick.com/public/v1/public-key', {
+      signal: AbortSignal.timeout(10000)
+    })
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
     const json = await resp.json()
-    kickPublicKey = json.data?.public_key || kickPublicKey
-    console.log('[PK] Clave pública actualizada')
-  } catch {
-    console.warn('[PK] Usando clave hardcodeada')
+    const pk = json.data?.public_key
+    if (typeof pk !== 'string' || !pk.includes('BEGIN PUBLIC KEY')) throw new Error('PEM inválido')
+    crypto.createPublicKey(pk) // valida que sea un PEM RSA parseable
+    kickPublicKey = pk
+    lastKeyRefreshAt = Date.now()
+    if (!silent) console.log('[PK] Clave pública actualizada')
+    return true
+  } catch (err) {
+    if (!silent) console.warn('[PK] Usando clave hardcodeada:', err.message)
+    return false
   }
 }
 
+// Kick puede rotar la clave sin avisar: refrescar también de forma periódica.
+setInterval(() => fetchPublicKey({ silent: true }), KEY_REFRESH_MS).unref()
+
 const processedIds = new Set()
+
+function verifySignature(msgId, ts, rawBody, sig) {
+  const v = crypto.createVerify('sha256')
+  v.update(`${msgId}.${ts}.${rawBody}`)
+  return v.verify(kickPublicKey, sig, 'base64')
+}
 
 async function handle(req, res) {
   console.log('[WH]', req.method, 'desde', req.ip, 'type:', req.headers['kick-event-type'] || '(ninguno)')
@@ -55,29 +81,35 @@ async function handle(req, res) {
   }
   console.log('[WH] timestamp OK, diff:', tsDiff)
 
-  if (processedIds.has(msgId)) {
-    console.log('[WH] DUPLICADO')
-    return res.status(200).send('Duplicado')
-  }
-
-  processedIds.add(msgId)
-  setTimeout(() => processedIds.delete(msgId), config.TEN_MINUTES)
-
   const rawBody = req.rawBody ? req.rawBody.toString('utf8') : ''
   console.log('[WH] rawBody length:', rawBody.length, 'rawBody:', rawBody.slice(0, 100))
 
+  let valid = false
   try {
-    const v = crypto.createVerify('sha256')
-    v.update(`${msgId}.${ts}.${rawBody}`)
-    if (!v.verify(kickPublicKey, sig, 'base64')) {
-      console.log('[WH] FIRMA INVÁLIDA')
-      await fetchPublicKey()
-      return res.status(401).send('Firma inválida')
+    valid = verifySignature(msgId, ts, rawBody, sig)
+    // Si falló por rotación de clave, refrescar y reintentar este mismo request.
+    if (!valid && await fetchPublicKey({ force: true, silent: true })) {
+      valid = verifySignature(msgId, ts, rawBody, sig)
     }
   } catch (err) {
     console.log('[WH] Error verificación:', err.message)
     return res.status(500).send('Error verificación')
   }
+
+  if (!valid) {
+    console.log('[WH] FIRMA INVÁLIDA')
+    return res.status(401).send('Firma inválida')
+  }
+
+  // Dedup SOLO de eventos válidos: si se marcara antes de verificar, un
+  // reintento tras una firma inválida se descartaría como "Duplicado" durante
+  // 10 minutos y el mensaje aparecería con mucho delay.
+  if (processedIds.has(msgId)) {
+    console.log('[WH] DUPLICADO')
+    return res.status(200).send('Duplicado')
+  }
+  processedIds.add(msgId)
+  setTimeout(() => processedIds.delete(msgId), config.TEN_MINUTES).unref()
 
   console.log('[WH] EVENTO VÁLIDO:', evType)
   state.eventsCounter++

@@ -25,6 +25,7 @@ empiezan con `!`. Esta es la lista consolidada.
 | Comando | Descripción | Permiso |
 |---|---|---|
 | `!daily` | 10 llaves diarias | User |
+| `!<evento>` | Eventos de temporada dinámicos (actualmente `!navidad` / `!regalos` / `!papa`, 50 llaves únicas); se listan en `/gacha/api/commands` y se configuran en Gacha → Eventos | User |
 | `!pull` / `!single` / `!tirada` | 1 pull = 1 llave | User |
 | `!multi` / `!x10` | 10 pulls = 10 llaves | User |
 | `!inventario` / `!inventory` / `!inv` | Inventario en el chat | User |
